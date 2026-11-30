@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"math/rand"
-	"os"
 	"sync"
 	"time"
 
@@ -15,10 +14,13 @@ import (
 	"e-commerce-sd/seguranca"
 
 	amqp "github.com/rabbitmq/amqp091-go"
-	"github.com/resend/resend-go/v2"
 )
 
 const NomeExchange = "Promoções"
+
+// Exchange direct usada pelos demais serviços; o MS Principal consome dela o evento promocao.gerada
+const NomeExchangeECommerce = "eCommerce"
+const RoutingKeyPromocaoGerada = "promocao.gerada"
 const NomeServico = "promocoes"
 
 var Produtos = map[string]string{
@@ -49,7 +51,7 @@ func failOnError(err error, msg string) {
 	}
 }
 
-func publicar(publishCh *amqp.Channel, chavePrivada ed25519.PrivateKey, routingKey string, body PromocaoGerada) {
+func publicar(publishCh *amqp.Channel, chavePrivada ed25519.PrivateKey, exchange, routingKey string, body PromocaoGerada) {
 	pacotesBytes, err := seguranca.CriarPacote(body, NomeServico, chavePrivada)
 	if err != nil {
 		log.Printf(" [ERRO] falha ao criar pacote assinado: %v no serviço %s", err, NomeServico)
@@ -60,7 +62,7 @@ func publicar(publishCh *amqp.Channel, chavePrivada ed25519.PrivateKey, routingK
 
 	err = publishCh.PublishWithContext(
 		ctx,
-		NomeExchange,
+		exchange,
 		routingKey,
 		false,
 		false,
@@ -75,7 +77,7 @@ func publicar(publishCh *amqp.Channel, chavePrivada ed25519.PrivateKey, routingK
 		return
 	}
 
-	log.Printf(" [LOG] Publicado %s para pedido %s", routingKey, body.Produto)
+	log.Printf(" [LOG] Publicado %s na exchange %s (produto %s)", routingKey, exchange, body.Produto)
 }
 
 func sortearCategoria() string {
@@ -113,42 +115,18 @@ func sortearPromocao() PromocaoGerada {
 	}
 }
 
-// rodarLoopDePromocoes sorteia, publica, busca os e-mails e dispara via Resend diretamente.
-func rodarLoopDePromocoes(publishCh *amqp.Channel, chavePrivada ed25519.PrivateKey, resendApiKey string) {
-	client := resend.NewClient(resendApiKey)
-
+// rodarLoopDePromocoes sorteia uma promoção e a publica no RabbitMQ.
+// Não envia e-mail: quem entrega ao cliente é o MS Principal (GraphQL Subscription),
+// ao consumir o evento promocao.gerada.
+func rodarLoopDePromocoes(publishCh *amqp.Channel, chavePrivada ed25519.PrivateKey) {
 	for {
 		promGer := sortearPromocao()
-		routing := "promocao.categoria." + promGer.Categoria
 
-		// 1. Publica na Exchange "Promoções" no RabbitMQ
-		publicar(publishCh, chavePrivada, routing, promGer)
+		// 1. Exchange "Promoções" (topic): filas Q1/Q2 por categoria, lidas pelo app consumidor/
+		publicar(publishCh, chavePrivada, NomeExchange, "promocao.categoria."+promGer.Categoria, promGer)
 
-		// 2. Busca diretamente no banco os e-mails cadastrados nessa categoria
-		emails, err := service.ObterEmailsPorCategoria(promGer.Categoria)
-		if err != nil {
-			log.Printf(" [ERRO BD] Falha ao consultar e-mails da categoria %s: %v", promGer.Categoria, err)
-		} else if len(emails) == 0 {
-			log.Printf(" [INFO] Nenhum usuário cadastrado para a categoria %s", promGer.Categoria)
-		} else {
-			// 3. Dispara os e-mails via Resend
-			log.Printf(" [RESEND] Disparando e-mails para %d usuário(s) da categoria %s...", len(emails), promGer.Categoria)
-			for _, email := range emails {
-				params := &resend.SendEmailRequest{
-					From:    "Promocoes <onboarding@resend.dev>",
-					To:      []string{email},
-					Subject: fmt.Sprintf("Promoção Imperdível: %s com %d%% de Desconto!", promGer.Produto, promGer.Desconto),
-					Html:    fmt.Sprintf("<h1>Nova Promoção!</h1><p>O item <strong>%s</strong> da categoria <strong>%s</strong> está com desconto especial de <strong>%d%%</strong>!</p>", promGer.Produto, promGer.Categoria, promGer.Desconto),
-				}
-
-				sent, err := client.Emails.Send(params)
-				if err != nil {
-					log.Printf(" [ERRO RESEND] Falha ao enviar e-mail para %s: %v", email, err)
-					continue
-				}
-				log.Printf(" [RESEND] E-mail enviado com sucesso para %s | ID: %s", email, sent.Id)
-			}
-		}
+		// 2. Exchange "eCommerce": evento promocao.gerada, consumido pelo MS Principal
+		publicar(publishCh, chavePrivada, NomeExchangeECommerce, RoutingKeyPromocaoGerada, promGer)
 
 		tempoEspera := rand.Intn(16) + 5
 		log.Printf(" [*] Próxima promoção em %d segundos...", tempoEspera)
@@ -270,11 +248,6 @@ func main() {
 	chavePrivada, err := seguranca.CarregarChavePrivada("ms-promocoes/.chaves/promocoes_private.pem")
 	failOnError(err, "Erro ao carregar chave privada do MS Promocoes")
 
-	resendApiKey := os.Getenv("RESEND_API_KEY")
-	if resendApiKey == "" {
-		resendApiKey = "re_SUA_CHAVE_AQUI"
-	}
-
 	// Mantém ativo apenas o consumidor de novos cadastros de interesse do frontend
 	iniciarConsumidorDeInteresses(consumeCh)
 
@@ -283,7 +256,7 @@ func main() {
 
 	go func() {
 		defer wg.Done()
-		rodarLoopDePromocoes(publishCh, chavePrivada, resendApiKey)
+		rodarLoopDePromocoes(publishCh, chavePrivada)
 	}()
 
 	log.Printf(" [*] MS Promocoes rodando. Pressione CTRL+C para sair.")

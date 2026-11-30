@@ -135,12 +135,11 @@ O contrato completo do webhook está em [`rabbitmq-e-eventos.md`](rabbitmq-e-eve
 
 ### 3.5 MS Promoções
 
-**Papel:** cadastrar interesses dos clientes e enviar e-mails de promoção.
+**Papel:** cadastrar interesses dos clientes e gerar promoções, publicando-as no RabbitMQ.
 
 - **Consome** (fila `promocoes`): `interesse.promocao`, com a ação `CADASTRAR` (grava ou substitui a lista de categorias do e-mail) ou `CANCELAR` (apaga o cadastro). O e-mail é normalizado (minúsculas, sem espaços) e só as categorias `A`, `B` e `C` são aceitas, sem repetição. Lista vazia é válida.
 - **Banco próprio:** tabela `interesses` (e-mail e lista de categorias).
-- **Gerador de promoções:** a cada 20 a 30 segundos sorteia uma categoria, um produto dessa categoria e um desconto de 10% a 50%. Depois busca no banco os e-mails interessados naquela categoria e envia um e-mail a cada um, em paralelo, pela API do **Resend** (HTTP).
-- **Configuração:** a chave vem de `RESEND_API_KEY`, lida do `.env` na inicialização. Sem domínio verificado, o Resend só entrega para o e-mail da conta que criou a chave.
+- **Gerador de promoções:** a cada 5 a 20 segundos sorteia uma categoria, um produto dessa categoria e um desconto de 10% a 50%, e publica a promoção no RabbitMQ: `promocao.categoria.<A|B|C>` na exchange `Promoções` (filas Q1/Q2) e `promocao.gerada` na exchange `eCommerce`. O MS Principal consome `promocao.gerada` (fila `principal`) para entregar a promoção ao frontend. Não há mais envio de e-mail nem API externa.
 - O catálogo usado no sorteio é uma tabela fixa dentro do código, não o banco do Estoque.
 
 ### 3.6 Mock de pagamento (`ms-pagamento/mock`)
@@ -230,7 +229,6 @@ O mock de pagamento ainda não tem comando próprio; roda com `go run ./ms-pagam
 |---|---|---|
 | `*_DB_NAME`, `*_DB_USER`, `*_DB_PASS`, `*_DB_PORT` (`ESTOQUE`, `PRINCIPAL`, `PROMOCOES`) | docker-compose | do `.env` |
 | `RABBITMQ_USER`, `RABBITMQ_PASS` | docker-compose | do `.env` |
-| `RESEND_API_KEY` | MS Promoções | sem padrão |
 | `ESTOQUE_URL` | MS Principal | `http://127.0.0.1:8081` |
 | `ESTOQUE_ADDR` | MS Estoque | `:8081` |
 | `MOCK_PAGAMENTO_URL` | MS Pagamento | `http://localhost:8082` |

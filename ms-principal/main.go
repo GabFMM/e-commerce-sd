@@ -221,6 +221,8 @@ func consumirMensagens(msgs <-chan amqp.Delivery, publishCh *amqp.Channel,
 			estoqueIndisponivel(publishCh, chavePrivada, payload)
 		case "pagamento.criado":
 			pagamentoCriado(payload)
+		case "promocao.gerada":
+			promocaoGerada(payload)
 		default:
 			log.Printf("[ERRO-MS-PRINCIPAL] routing key inválida: %s\n", d.RoutingKey)
 		}
@@ -357,4 +359,18 @@ func pagamentoCriado(payload json.RawMessage) {
 		Situacao:    "ESTOQUE_DISPONIVEL",
 		UrlCheckout: ev.UrlCheckout,
 	})
+}
+
+// Recebe promocao.gerada do MS Promoções e repassa aos assinantes (Subscription de promoções).
+func promocaoGerada(payload json.RawMessage) {
+	var promocao PromocaoGerada
+
+	err := json.Unmarshal(payload, &promocao)
+	printOnError(err, "[ERRO-MS-PRINCIPAL] Não foi possível desserializar payload de promocao.gerada")
+	if err != nil {
+		return
+	}
+
+	log.Printf("[INFO-MS-PRINCIPAL] Promoção recebida: %s - %d%% (categoria %s)\n", promocao.Produto, promocao.Desconto, promocao.Categoria)
+	promoHub.broadcast(promocao)
 }

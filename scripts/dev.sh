@@ -5,6 +5,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+COMPOSE=(docker compose --env-file .env -f docker/docker-compose.yml)
+
 pids=()
 
 # Encerra os grupos de processos iniciados pelo script.
@@ -24,7 +26,7 @@ cleanup() {
 
     echo "Limpando as tabelas dos bancos..."
     for service in db-principal db-estoque db-promocoes; do
-        if ! docker compose --env-file .env -f docker/docker-compose.yml exec -T "$service" \
+        if ! "${COMPOSE[@]}" exec -T "$service" \
             sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
             < docker/drop.sql; then
             echo "Não foi possível executar docker/drop.sql em $service." >&2
@@ -38,25 +40,22 @@ trap cleanup EXIT
 trap 'exit 0' INT
 trap 'exit 143' TERM
 
-echo "Iniciando Docker..."
-docker compose --env-file .env -f docker/docker-compose.yml up -d
+# --wait faz o comando só retornar quando todos os serviços com
+# healthcheck (bancos e RabbitMQ) estiverem saudáveis.
+echo "Iniciando Docker e aguardando os serviços ficarem prontos..."
+"${COMPOSE[@]}" up -d --wait
 
 initialize_database() {
     local service="$1"
     local schema="$2"
     local seed="${3:-}"
 
-    echo "Aguardando e preparando $service..."
-    until docker compose --env-file .env -f docker/docker-compose.yml exec -T "$service" \
-        sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null 2>&1; do
-        sleep 1
-    done
-
-    docker compose --env-file .env -f docker/docker-compose.yml exec -T "$service" \
+    echo "Preparando $service..."
+    "${COMPOSE[@]}" exec -T "$service" \
         sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$schema"
 
     if [[ -n "$seed" ]]; then
-        docker compose --env-file .env -f docker/docker-compose.yml exec -T "$service" \
+        "${COMPOSE[@]}" exec -T "$service" \
             sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$seed"
     fi
 }

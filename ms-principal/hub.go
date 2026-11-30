@@ -1,9 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
-	"io"
 	"log"
+	"net/http"
 	"sync"
 	"time"
 
@@ -67,34 +68,47 @@ func (h *hub) broadcast(ev PayloadEvento) {
 
 // Handler do GET /api/eventos
 func streamEventos(c *gin.Context) {
-	h := c.Writer.Header()
+	w := c.Writer
+	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-cache")
 	h.Set("Connection", "keep-alive")
 	h.Set("X-Accel-Buffering", "no")
 
+	// Garante que o writer suporte flush
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		c.JSON(http.StatusInternalServerError, gin.H{"erro": "Streaming não suportado"})
+		return
+	}
+
 	ch := sseHub.subscribe()
 	defer sseHub.unsubscribe(ch)
 
-	// Flush inicial: faz o navegador disparar o onopen do EventSource imediatamente
-	fmt.Fprint(c.Writer, ": conectado\n\n")
-	c.Writer.Flush()
+	// Flush inicial obrigatório para o teste validar o onopen/conexão
+	fmt.Fprint(w, ": conectado\n\n")
+	flusher.Flush()
 
-	// Comentário periódico para manter a conexão viva (proxies/navegadores)
 	ticker := time.NewTicker(25 * time.Second)
 	defer ticker.Stop()
 
-	c.Stream(func(w io.Writer) bool {
+	notify := c.Request.Context().Done()
+
+	for {
 		select {
-		case <-c.Request.Context().Done():
-			// Cliente desconectou/fechou a aba
-			return false
+		case <-notify:
+			return
 		case ev := <-ch:
-			c.SSEvent("message", ev)
-			return true
+			// Serializa o evento manualmente para garantir o formato exato data: {...}\n\n
+			data, err := json.Marshal(ev)
+			if err != nil {
+				continue
+			}
+			fmt.Fprintf(w, "data: %s\n\n", data)
+			flusher.Flush()
 		case <-ticker.C:
 			fmt.Fprint(w, ": ping\n\n")
-			return true
+			flusher.Flush()
 		}
-	})
+	}
 }

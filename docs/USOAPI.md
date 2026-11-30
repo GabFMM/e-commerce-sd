@@ -12,18 +12,6 @@ API do **MS Principal**. Pedidos e produtos usam GraphQL; SSE e promoções cont
 - MS Principal, Estoque, Pagamento, Entrega e Promoções no ar.
 
 
-## Chave do Resend (e-mails de promoção)
-
-O MS Promoções lê a chave de um `.env` na inicialização:
-
-```env
-RESEND_API_KEY=re_xxxxxxxxxxxx
-```
-
-> **Importante:** sem um domínio verificado, o Resend só envia e-mails para o **mesmo e-mail com que você criou a conta**. Cadastre esse e-mail nas promoções para testar. Ao trocar a chave, reinicie o MS Promoções.
-
----
-
 ## Operações GraphQL
 
 O endpoint aceita `POST` com um JSON que contém `query` e, opcionalmente, `variables`.
@@ -112,7 +100,7 @@ Envio:
 
 ```json
 {
-  "email": "seu-email-do-resend@exemplo.com",
+  "email": "seu-email@exemplo.com",
   "categorias": ["A", "C"]
 }
 ```
@@ -120,7 +108,7 @@ Envio:
 ```bash
 curl -X POST http://localhost:8080/api/promocoes/interesse \
   -H "Content-Type: application/json" \
-  -d '{"email":"seu-email-do-resend@exemplo.com","categorias":["A","C"]}'
+  -d '{"email":"seu-email@exemplo.com","categorias":["A","C"]}'
 ```
 
 Resposta `201`:
@@ -136,7 +124,7 @@ Erro `400` (e-mail ausente/inválido ou JSON inválido). O processamento é ass�
 ### DELETE `/promocoes/interesse`
 
 ```bash
-curl -X DELETE "http://localhost:8080/api/promocoes/interesse?email=seu-email-do-resend@exemplo.com"
+curl -X DELETE "http://localhost:8080/api/promocoes/interesse?email=seu-email@exemplo.com"
 ```
 
 Resposta `200`:

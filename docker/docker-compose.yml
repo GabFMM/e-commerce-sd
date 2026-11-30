@@ -10,6 +10,14 @@ services:
       - "${ESTOQUE_DB_PORT}:5432"
     volumes:
       - pgdata_estoque:/var/lib/postgresql/data
+    healthcheck:
+      # -h 127.0.0.1 força checagem via TCP; o servidor temporário da
+      # inicialização do Postgres só escuta no socket unix.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
 
   db-principal:
     build: ./principal
@@ -22,6 +30,12 @@ services:
       - "${PRINCIPAL_DB_PORT}:5432"
     volumes:
       - pgdata_principal:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
 
   db-promocoes:
     build: ./promocoes
@@ -34,10 +48,23 @@ services:
       - "${PROMOCOES_DB_PORT}:5432"
     volumes:
       - pgdata_promocoes:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
 
   rabbitmq:
     image: rabbitmq:3-management
     container_name: rabbitmq
+    healthcheck:
+      # Só fica saudável quando o listener AMQP (5672) está aceitando conexões.
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_listener", "5672"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
     ports:
       - "5672:5672"
       - "15672:15672"

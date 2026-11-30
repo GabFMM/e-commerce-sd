@@ -9,7 +9,6 @@ require (
 	github.com/jackc/pgx/v5 v5.10.0
 	github.com/joho/godotenv v1.5.1
 	github.com/rabbitmq/amqp091-go v1.14.0
-	github.com/resend/resend-go/v2 v2.28.0
 	github.com/vektah/gqlparser/v2 v2.5.64
 )
 
