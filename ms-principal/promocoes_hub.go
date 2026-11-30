@@ -3,14 +3,13 @@ package main
 import (
 	"log"
 	"sync"
+
+	"e-commerce-sd/ms-principal/dto"
 )
 
 // PromocaoGerada é o payload do evento promocao.gerada publicado pelo MS Promoções.
-type PromocaoGerada struct {
-	Produto   string `json:"Produto"`
-	Desconto  int    `json:"Desconto"`
-	Categoria string `json:"Categoria"`
-}
+// Definido em ms-principal/dto para os resolvers (package graph) poderem usá-lo.
+type PromocaoGerada = dto.PromocaoGerada
 
 // Hub de promoções: cada assinante recebe seu próprio canal e todo evento
 // publicado via broadcast() é entregue a TODOS. O filtro por categoria de

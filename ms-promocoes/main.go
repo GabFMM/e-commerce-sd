@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"math/rand"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,9 +41,15 @@ type PromocaoGerada struct {
 	Categoria string `json:"Categoria"`
 }
 
+const (
+	AcaoCadastrar = "CADASTRAR"
+	AcaoCancelar  = "CANCELAR"
+)
+
 type RequisicaoInteresse struct {
 	Email      string   `json:"email"`
 	Categorias []string `json:"categorias"`
+	Acao       string   `json:"acao"` // "CADASTRAR" (padrão, se vazio) ou "CANCELAR"
 }
 
 func failOnError(err error, msg string) {
@@ -222,11 +229,21 @@ func iniciarConsumidorDeInteresses(ch *amqp.Channel) {
 				continue
 			}
 
-			err = service.CadastrarInteresse(req.Email, req.Categorias)
-			if err != nil {
-				log.Printf(" [ERRO BD] Falha ao registrar interesse: %v", err)
-			} else {
-				log.Printf(" [INTERESSE REGISTRADO] Email: %s | Categorias: %v", req.Email, req.Categorias)
+			switch strings.ToUpper(strings.TrimSpace(req.Acao)) {
+			case AcaoCancelar:
+				if err := service.RemoverInteresse(req.Email); err != nil {
+					log.Printf(" [ERRO BD] Falha ao cancelar interesse: %v", err)
+				} else {
+					log.Printf(" [INTERESSE CANCELADO] Email: %s", req.Email)
+				}
+			case AcaoCadastrar, "":
+				if err := service.CadastrarInteresse(req.Email, req.Categorias); err != nil {
+					log.Printf(" [ERRO BD] Falha ao registrar interesse: %v", err)
+				} else {
+					log.Printf(" [INTERESSE REGISTRADO] Email: %s | Categorias: %v", req.Email, req.Categorias)
+				}
+			default:
+				log.Printf(" [ERRO CONSUMIDOR INTERESSE] Ação desconhecida %q para %s", req.Acao, req.Email)
 			}
 		}
 	}()

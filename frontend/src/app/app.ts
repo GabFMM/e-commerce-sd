@@ -14,7 +14,7 @@ export class App {
   private router = inject(Router);
 
   constructor() {
-    inject(PedidosService).conectarSSE();
+    inject(PedidosService).conectarAtualizacoes();
   }
 
   protected estaNoMockPagamentos(): boolean {

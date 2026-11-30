@@ -38,6 +38,22 @@ input RemoverPedidoRequest {
   id: Int!
 }
 
+# Evento de mudança de situação de um pedido (entregue em tempo real via GraphQL Subscription).
+# urlCheckout só vem preenchido no tipo "pagamento.criado".
+type PedidoAtualizado {
+  tipo: String!
+  pedidoId: Int!
+  situacao: Situacao!
+  urlCheckout: String
+}
+
+# Promoção gerada pelo MS Promoções (categorias válidas: A, B e C).
+type PromocaoGerada {
+  produto: String!
+  desconto: Int!
+  categoria: String!
+}
+
 type Query {
   produtos(
     ids: [Int!]
@@ -50,4 +66,18 @@ type Query {
 type Mutation {
   criarPedido(request: CriarPedidoRequest!): Boolean!
   removerPedido(request: RemoverPedidoRequest!): Boolean!
+
+  # Publica interesse.promocao (acao CADASTRAR) para o MS Promoções.
+  registrarInteresse(email: String!, categorias: [String!]!): Boolean!
+
+  # Publica interesse.promocao (acao CANCELAR) para o MS Promoções.
+  cancelarInteresse(email: String!): Boolean!
+}
+
+type Subscription {
+  # Todo pedido que mudar de situação.
+  pedidoAtualizado: PedidoAtualizado!
+
+  # Promoções das categorias informadas. Lista vazia = todas as categorias.
+  promocaoGerada(categorias: [String!]!): PromocaoGerada!
 }

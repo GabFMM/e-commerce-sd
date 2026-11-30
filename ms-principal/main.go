@@ -20,9 +20,15 @@ import (
 
 	"github.com/gin-contrib/cors"
 
+	"github.com/99designs/gqlgen/graphql"
 	gqlhandler "github.com/99designs/gqlgen/graphql/handler"
+	"github.com/99designs/gqlgen/graphql/handler/extension"
+	"github.com/99designs/gqlgen/graphql/handler/lru"
+	"github.com/99designs/gqlgen/graphql/handler/transport"
+	coderws "github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 	amqp "github.com/rabbitmq/amqp091-go"
+	"github.com/vektah/gqlparser/v2/ast"
 )
 
 const NomeExchange = "eCommerce"
@@ -47,18 +53,14 @@ func printOnError(err error, msg string) {
 	}
 }
 
-type PayloadEvento struct {
-	Tipo        string `json:"tipo"`
-	PedidoID    int    `json:"pedido_id"`
-	Situacao    string `json:"situacao"`
-	UrlCheckout string `json:"url_checkout,omitempty"`
-}
+// Os tipos vivem em ms-principal/dto porque o package graph (resolvers) não pode
+// importar o main. Os aliases mantêm o resto do main inalterado.
+type PayloadEvento = dto.EventoPedido
+type InteresseDTO = dto.InteresseDTO
 
-type InteresseDTO struct {
-	Email      string   `json:"email" binding:"required,email"`
-	Categorias []string `json:"categorias"`
-	Acao       string   `json:"acao"` // "CADASTRAR" ou "CANCELAR"
-}
+// Origens autorizadas a abrir WebSocket (Subscriptions) no /api/graphql.
+// Formato host:porta, como o OriginPatterns do coder/websocket espera.
+var origensWebSocket = []string{"localhost:4200", "127.0.0.1:4200"}
 
 func main() {
 	// Conecta já na subida: se o banco estiver fora, falha agora e não na 1ª requisição
@@ -145,57 +147,52 @@ func montarRouter(publishCh *amqp.Channel, chavePrivada ed25519.PrivateKey) *gin
 		PublicarPedidoExcluido: func(pedido dto.PedidoDTO) error {
 			return publicar(publishCh, chavePrivada, "pedido.excluido", pedido)
 		},
+		PublicarInteresse: func(interesse dto.InteresseDTO) error {
+			return publicar(publishCh, chavePrivada, "interesse.promocao", interesse)
+		},
+		AssinarPedidos: func() (<-chan dto.EventoPedido, func()) {
+			ch := sseHub.subscribe()
+			return ch, func() { sseHub.unsubscribe(ch) }
+		},
+		AssinarPromocoes: func() (<-chan dto.PromocaoGerada, func()) {
+			ch := promoHub.subscribe()
+			return ch, func() { promoHub.unsubscribe(ch) }
+		},
 	}
 
-	graphqlServer := gqlhandler.NewDefaultServer(
-		graph.NewExecutableSchema(graph.Config{Resolvers: graphqlResolver}),
-	)
+	graphqlServer := novoServidorGraphQL(graph.NewExecutableSchema(graph.Config{Resolvers: graphqlResolver}))
 
 	api.POST("/graphql", gin.WrapH(graphqlServer))
+	// O handshake do WebSocket (Subscriptions) é um GET com Upgrade.
+	api.GET("/graphql", gin.WrapH(graphqlServer))
 
-	{
-		api.GET("/eventos", streamEventos)
-
-		api.POST("/promocoes/interesse", func(c *gin.Context) {
-			var req InteresseDTO
-			if err := c.ShouldBindJSON(&req); err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"erro": err.Error()})
-				return
-			}
-
-			req.Acao = "CADASTRAR"
-			err := publicar(publishCh, chavePrivada, "interesse.promocao", req)
-			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"erro": "falha ao registrar interesse"})
-				return
-			}
-
-			c.JSON(http.StatusCreated, gin.H{"mensagem": "Solicitação de interesse enviada"})
-		})
-
-		api.DELETE("/promocoes/interesse", func(c *gin.Context) {
-			email := c.Query("email")
-			if email == "" {
-				c.JSON(http.StatusBadRequest, gin.H{"erro": "informe o e-mail via ?email="})
-				return
-			}
-
-			req := InteresseDTO{
-				Email: email,
-				Acao:  "CANCELAR",
-			}
-
-			err := publicar(publishCh, chavePrivada, "interesse.promocao", req)
-			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"erro": "falha ao cancelar interesse"})
-				return
-			}
-
-			c.JSON(http.StatusOK, gin.H{"mensagem": "Solicitação de cancelamento enviada"})
-		})
-	}
 
 	return r
+}
+
+// novoServidorGraphQL replica o que o gqlgen faz no NewDefaultServer (deprecated),
+// mas com o upgrade WebSocket aceitando as origens do frontend. Sem isso o
+// coder/websocket recusa o handshake do localhost:4200 (origem != host da API).
+func novoServidorGraphQL(es graphql.ExecutableSchema) *gqlhandler.Server {
+	srv := gqlhandler.New(es)
+
+	srv.AddTransport(transport.Websocket{
+		KeepAlivePingInterval: 10 * time.Second,
+		Implementation: transport.CoderWebsocketImplementation{
+			AcceptOptions: coderws.AcceptOptions{OriginPatterns: origensWebSocket},
+		},
+	})
+	srv.AddTransport(transport.Options{})
+	srv.AddTransport(transport.GET{})
+	srv.AddTransport(transport.POST{})
+	srv.AddTransport(transport.MultipartForm{})
+
+	srv.SetQueryCache(lru.New[*ast.QueryDocument](1000))
+
+	srv.Use(extension.Introspection{})
+	srv.Use(extension.AutomaticPersistedQuery{Cache: lru.New[string](100)})
+
+	return srv
 }
 
 // Processa mensagens da fila e despacha por routing key.

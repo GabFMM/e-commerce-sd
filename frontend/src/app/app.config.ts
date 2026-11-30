@@ -5,21 +5,43 @@ import { routes } from './app.routes';
 import { provideHttpClient } from '@angular/common/http';
 import { provideApollo } from 'apollo-angular';
 import { HttpLink } from 'apollo-angular/http';
-import { InMemoryCache } from '@apollo/client';
+import { ApolloLink, InMemoryCache } from '@apollo/client';
+import { GraphQLWsLink } from '@apollo/client/link/subscriptions';
+import { getMainDefinition } from '@apollo/client/utilities';
+import { Kind, OperationTypeNode } from 'graphql';
+import { createClient } from 'graphql-ws';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes),
     provideHttpClient(),
-    provideHttpClient(),
     provideApollo(() => {
-      const httpLink = inject(HttpLink);
+      const httpLink = inject(HttpLink).create({
+        uri: 'http://localhost:8080/api/graphql',
+      });
+
+      const wsLink = new GraphQLWsLink(
+        createClient({
+          url: 'ws://localhost:8080/api/graphql',
+          retryAttempts: Infinity,
+        }),
+      );
+
+      const link = ApolloLink.split(
+        ({ query }) => {
+          const definition = getMainDefinition(query);
+          return (
+            definition.kind === Kind.OPERATION_DEFINITION &&
+            definition.operation === OperationTypeNode.SUBSCRIPTION
+          );
+        },
+        wsLink,
+        httpLink,
+      );
 
       return {
-        link: httpLink.create({
-          uri: 'http://localhost:8080/api/graphql',
-        }),
+        link,
         cache: new InMemoryCache(),
       };
     }),

@@ -3,6 +3,7 @@ import { ProdutoPronto } from './carrinho';
 import { ToastService, TipoToast } from './toast';
 import { Apollo, gql } from 'apollo-angular';
 import { ProdutosService } from './produtos';
+import { Subscription } from 'rxjs';
 
 export interface PedidoResponse {
   id: number;
@@ -19,12 +20,12 @@ interface Item {
   quantidade: number;
 }
 
-// Formato enviado pelo backend (PayloadEvento no main.go)
+// Formato enviado pelo backend via Subscription GraphQL (PedidoAtualizado)
 export interface EventoPedido {
   tipo: string;
-  pedido_id: number;
+  pedidoId: number;
   situacao: string;
-  url_checkout?: string;
+  urlCheckout?: string | null;
 }
 
 const CONFIG_EVENTOS: Record<
@@ -48,7 +49,7 @@ export class PedidosService {
 
   private pedidos = signal<PedidoResponse[]>([]);
 
-  private eventSource?: EventSource;
+  private pedidoSub?: Subscription;
 
   constructor() {
     this.recarregarPedidos();
@@ -174,47 +175,60 @@ export class PedidosService {
       });
   }
 
-  public conectarSSE(): void {
-    // Evita criar conexões duplicadas.
-    if (this.eventSource) {
+  public conectarAtualizacoes(): void {
+    // Evita criar assinaturas duplicadas.
+    if (this.pedidoSub) {
       return;
     }
 
-    this.eventSource = new EventSource('http://localhost:8080/api/eventos');
+    this.pedidoSub = this.apollo
+      .subscribe<{ pedidoAtualizado: EventoPedido }>({
+        query: gql`
+          subscription PedidoAtualizado {
+            pedidoAtualizado {
+              tipo
+              pedidoId
+              situacao
+              urlCheckout
+            }
+          }
+        `,
+      })
+      .subscribe({
+        next: ({ data, error }) => {
+          if (error) {
+            console.error('Erro GraphQL na assinatura de pedidos:', error);
+            return;
+          }
 
-    // Ao (re)conectar, sincroniza o estado: eventos enviados sem cliente conectado são perdidos
-    this.eventSource.onopen = () => {
-      this.recarregarPedidos();
-    };
+          const ev = data?.pedidoAtualizado;
+          if (!ev) {
+            return;
+          }
 
-    // O backend usa o nome de evento "message" (c.SSEvent("message", ev))
-    this.eventSource.addEventListener('message', (e: MessageEvent) => {
-      const ev: EventoPedido = JSON.parse(e.data);
-
-      // Significa que um pedido foi criado
-      if (ev.tipo === "pedido.estoque_ok") {
-        this.recarregarPedidos();
-      }
-      // Atualiza a situação do pedido existente na lista em memória
-      else {
-        this.pedidos.update(pedidos =>
-          pedidos.map(p =>
-            p.id === ev.pedido_id ? { ...p, situacao: ev.situacao } : p
-          )
-        );
-      }
-      this.notificar(ev);
-    });
-
-    this.eventSource.onerror = erro => {
-      console.error('Erro na conexão SSE:', erro);
-      // EventSource tenta reconectar automaticamente.
-    };
+          // Significa que um pedido foi criado
+          if (ev.tipo === 'pedido.estoque_ok') {
+            this.recarregarPedidos();
+          }
+          // Atualiza a situação do pedido existente na lista em memória
+          else {
+            this.pedidos.update(pedidos =>
+              pedidos.map(p =>
+                p.id === ev.pedidoId ? { ...p, situacao: ev.situacao } : p
+              )
+            );
+          }
+          this.notificar(ev);
+        },
+        error: (erro) => {
+          console.error('Erro na conexão WebSocket (pedidoAtualizado):', erro);
+        },
+      });
   }
 
-  public desconectarSSE(): void {
-    this.eventSource?.close();
-    this.eventSource = undefined;
+  public desconectarAtualizacoes(): void {
+    this.pedidoSub?.unsubscribe();
+    this.pedidoSub = undefined;
   }
 
   private notificar(ev: EventoPedido): void {
@@ -225,13 +239,13 @@ export class PedidosService {
       {
         tipo: config.tipo,
         titulo: config.titulo,
-        mensagem: config.texto(ev.pedido_id),
-        link: ev.url_checkout
-          ? { texto: 'Ir para o pagamento', url: ev.url_checkout }
+        mensagem: config.texto(ev.pedidoId),
+        link: ev.urlCheckout
+          ? { texto: 'Ir para o pagamento', url: ev.urlCheckout }
           : undefined,
       },
       // Toast com link de pagamento tem uma duração maior de tela
-      ev.url_checkout ? 10000 : 6000
+      ev.urlCheckout ? 10000 : 6000
     );
   }
 }

@@ -32,6 +32,13 @@ type Pedido struct {
 	Produtos []*ItemPedido `json:"produtos"`
 }
 
+type PedidoAtualizado struct {
+	Tipo        string   `json:"tipo"`
+	PedidoID    int32    `json:"pedidoId"`
+	Situacao    Situacao `json:"situacao"`
+	URLCheckout *string  `json:"urlCheckout,omitempty"`
+}
+
 type Produto struct {
 	ID                   int32  `json:"id"`
 	Nome                 string `json:"nome"`
@@ -39,11 +46,20 @@ type Produto struct {
 	QuantidadeDisponivel int32  `json:"quantidadeDisponivel"`
 }
 
+type PromocaoGerada struct {
+	Produto   string `json:"produto"`
+	Desconto  int32  `json:"desconto"`
+	Categoria string `json:"categoria"`
+}
+
 type Query struct {
 }
 
 type RemoverPedidoRequest struct {
 	ID int32 `json:"id"`
+}
+
+type Subscription struct {
 }
 
 type Situacao string

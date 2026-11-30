@@ -1,20 +1,20 @@
-# RabbitMQ, eventos, SSE e webhook
+# RabbitMQ, eventos, Subscriptions e webhook
 
-Este documento explica a comunicação assíncrona do sistema: como o RabbitMQ está configurado, quais eventos existem e quem os produz e consome, como as mensagens são assinadas, e como o resultado chega ao navegador (SSE) e ao MS Pagamento (webhook). Documentos relacionados:
+Este documento explica a comunicação assíncrona do sistema: como o RabbitMQ está configurado, quais eventos existem e quem os produz e consome, como as mensagens são assinadas, e como os eventos chegam ao navegador (GraphQL Subscriptions via WebSocket) e ao MS Pagamento (webhook REST). Documentos relacionados:
 
 - [`backend.md`](backend.md): cada microsserviço, os bancos e a infraestrutura.
-- [`frontend.md`](frontend.md): como o Angular consome o SSE e mostra os toasts.
+- [`frontend.md`](frontend.md): como o Angular consome as Subscriptions e exibe os toasts.
 
 ## 1. Visão geral
 
-Os microsserviços não chamam uns aos outros para executar o fluxo do pedido. Em vez disso, cada um **publica eventos** ("o pedido foi criado", "o pagamento foi aprovado") e **reage** aos eventos que lhe interessam. O RabbitMQ é o intermediário.
+Os microsserviços não chamam uns aos outros para executar o fluxo do pedido ou o disparo de promoções. Em vez disso, cada um **publica eventos** ("o pedido foi criado", "o pagamento foi aprovado", "uma promoção foi gerada") e **reage** aos eventos que lhe interessam. O RabbitMQ é o intermediário.
 
 Conceitos usados aqui:
 
 | Termo | Significado neste projeto |
 |---|---|
-| **Exchange** | Ponto de entrada das mensagens. Todos publicam na exchange `eCommerce`. |
-| **Routing key** | O "assunto" da mensagem, como `pedido.criado`. A exchange usa isso para decidir o destino. |
+| **Exchange** | Ponto de entrada das mensagens. Os eventos principais vão para a exchange `eCommerce`. |
+| **Routing key** | O "assunto" da mensagem, como `pedido.criado` ou `promocao.gerada`. A exchange usa isso para decidir o destino. |
 | **Fila** | Onde as mensagens esperam. Cada microsserviço tem a sua. |
 | **Binding** | Regra "esta fila recebe esta routing key". |
 
@@ -27,14 +27,14 @@ Criada por `go run ./setup/main` (arquivo `setup/rabbitmq.go`).
 | Fila | Routing keys recebidas |
 |---|---|
 | `estoque` | `pedido.criado`, `pedido.excluido` |
-| `principal` | `pedido.estoque_ok`, `estoque.indisponivel`, `pagamento.criado`, `pagamento.aprovado`, `pagamento.recusado`, `pedido.enviado` |
+| `principal` | `pedido.estoque_ok`, `estoque.indisponivel`, `pagamento.criado`, `pagamento.aprovado`, `pagamento.recusado`, `pedido.enviado`, `promocao.gerada` |
 | `pagamento` | `pedido.estoque_ok` |
 | `entrega` | `pagamento.aprovado` |
 | `promocoes` | `interesse.promocao` |
 
 Todas as filas são duráveis. Algumas routing keys aparecem em mais de uma fila (`pedido.estoque_ok` vai para `principal` e `pagamento`; `pagamento.aprovado` vai para `principal` e `entrega`). Isso é intencional: a mesma mensagem é **copiada para as duas filas**, e cada consumidor processa a sua cópia.
 
-**Exchange `Promoções`:** tipo `topic`, com as filas `Q1` (routing keys `promocao.categoria.A` e `promocao.categoria.B`) e `Q2` (`promocao.categoria.*`). Foram criadas no setup, mas o MS Promoções analisado não publica nelas (ele envia e-mails diretamente). Provavelmente pertencem à pasta `consumidor/`, que não foi analisada.
+**Exchange `Promoções`:** tipo `topic`, com as filas `Q1` (routing keys `promocao.categoria.A` e `promocao.categoria.B`) e `Q2` (`promocao.categoria.*`). O MS Promoções continua publicando `promocao.categoria.<A|B|C>` nessa exchange por compatibilidade, além de publicar `promocao.gerada` na exchange `eCommerce` para entrega via GraphQL Subscription pelo MS Principal.
 
 ```mermaid
 flowchart LR
@@ -54,6 +54,7 @@ flowchart LR
     ES -- "pedido.estoque_ok, estoque.indisponivel" --> X
     PG -- "pagamento.criado, aprovado, recusado" --> X
     EN -- "pedido.enviado" --> X
+    PM -- "promocao.gerada" --> X
     X --> Qe --> ES
     X --> Qp --> PR
     X --> Qg --> PG
@@ -69,19 +70,20 @@ Todos os eventos viajam dentro do envelope assinado descrito na seção 5. A col
 |---|---|---|---|---|
 | `pedido.criado` | Principal | Estoque | `{ "pedido_id": 1, "itens": [ { "produto_id": 1, "quantidade": 2 } ] }` | Estoque verifica e reserva |
 | `pedido.excluido` | Principal | Estoque | `{ "pedido_id": 1 }` | Estoque devolve a reserva e apaga o pedido local |
-| `pedido.estoque_ok` | Estoque | Principal, Pagamento | `{ "pedido_id": 1 }` | Principal: `ESTOQUE_DISPONIVEL`. Pagamento: cria a cobrança |
-| `estoque.indisponivel` | Estoque | Principal | `{ "pedido_id": 1 }` | Principal: `ESTOQUE_INDISPONIVEL` e publica `pedido.excluido` |
-| `pagamento.criado` | Pagamento | Principal | `{ "pedido_id": 1, "url_checkout": "http://..." }` | Principal só repassa ao SSE (a situação não muda) |
-| `pagamento.aprovado` | Pagamento | Principal, Entrega | `{ "pedido_id": 1 }` | Principal: `PAGAMENTO_APROVADO`. Entrega: prepara o envio |
-| `pagamento.recusado` | Pagamento | Principal | `{ "pedido_id": 1 }` | Principal: `PAGAMENTO_RECUSADO` e publica `pedido.excluido` |
-| `pedido.enviado` | Entrega | Principal | `{ "pedido_id": 1, "nota_id": "..." }` | Principal: `ENVIADO` |
+| `pedido.estoque_ok` | Estoque | Principal, Pagamento | `{ "pedido_id": 1 }` | Principal: `ESTOQUE_DISPONIVEL` + Subscription. Pagamento: cria a cobrança |
+| `estoque.indisponivel` | Estoque | Principal | `{ "pedido_id": 1 }` | Principal: `ESTOQUE_INDISPONIVEL` + Subscription e publica `pedido.excluido` |
+| `pagamento.criado` | Pagamento | Principal | `{ "pedido_id": 1, "url_checkout": "http://..." }` | Principal repassa via Subscription `pedidoAtualizado` (a situação não muda) |
+| `pagamento.aprovado` | Pagamento | Principal, Entrega | `{ "pedido_id": 1 }` | Principal: `PAGAMENTO_APROVADO` + Subscription. Entrega: prepara o envio |
+| `pagamento.recusado` | Pagamento | Principal | `{ "pedido_id": 1 }` | Principal: `PAGAMENTO_RECUSADO` + Subscription e publica `pedido.excluido` |
+| `pedido.enviado` | Entrega | Principal | `{ "pedido_id": 1, "nota_id": "..." }` | Principal: `ENVIADO` + Subscription |
 | `interesse.promocao` | Principal | Promoções | `{ "email": "a@b.com", "categorias": ["A","C"], "acao": "CADASTRAR" }` | Promoções grava ou apaga o interesse (`CADASTRAR` ou `CANCELAR`) |
+| `promocao.gerada` | Promoções | Principal | `{ "categoria": "A", "produto": "...", "desconto": 25, "mensagem": "..." }` | Principal filtra por categoria e repassa via Subscription `promocaoGerada` |
 
 O `pedido.excluido` é publicado pelo Principal em **três** situações: quando o usuário exclui o pedido, quando o estoque é indisponível e quando o pagamento é recusado. Nos dois últimos casos, o pedido continua no banco do Principal (só muda a situação).
 
 ## 4. Fluxos completos
 
-### 4.1 Caminho feliz
+### 4.1 Caminho feliz (pedido)
 
 ```mermaid
 sequenceDiagram
@@ -94,23 +96,23 @@ sequenceDiagram
 
     FE->>PR: GraphQL mutation criarPedido
     PR->>PR: grava pedido CRIADO
-    PR-->>FE: 201 com id
+    PR-->>FE: criarPedido = true
     PR->>ES: pedido.criado
     ES->>ES: reserva produtos
     ES->>PR: pedido.estoque_ok
     ES->>PG: pedido.estoque_ok
-    PR-->>FE: SSE pedido.estoque_ok
+    PR-->>FE: WS Subscription pedidoAtualizado (pedido.estoque_ok)
     PG->>MK: POST /cobrancas
     MK-->>PG: checkout_url
     PG->>PR: pagamento.criado
-    PR-->>FE: SSE pagamento.criado com url_checkout
+    PR-->>FE: WS Subscription pedidoAtualizado (pagamento.criado + urlCheckout)
     FE->>MK: usuário aprova em /checkout
     MK->>PG: webhook APROVADO
     PG->>PR: pagamento.aprovado
     PG->>EN: pagamento.aprovado
-    PR-->>FE: SSE pagamento.aprovado
+    PR-->>FE: WS Subscription pedidoAtualizado (pagamento.aprovado)
     EN->>PR: pedido.enviado
-    PR-->>FE: SSE pedido.enviado
+    PR-->>FE: WS Subscription pedidoAtualizado (pedido.enviado)
 ```
 
 ### 4.2 Estoque indisponível
@@ -125,7 +127,7 @@ sequenceDiagram
     ES->>ES: saldo insuficiente (ou erro): rollback
     ES->>PR: estoque.indisponivel
     PR->>PR: situacao ESTOQUE_INDISPONIVEL
-    PR-->>FE: SSE estoque.indisponivel
+    PR-->>FE: WS Subscription pedidoAtualizado (estoque.indisponivel)
     PR->>ES: pedido.excluido
     ES->>ES: nada a devolver
 ```
@@ -143,12 +145,35 @@ sequenceDiagram
     MK->>PG: webhook RECUSADO
     PG->>PR: pagamento.recusado
     PR->>PR: situacao PAGAMENTO_RECUSADO
-    PR-->>FE: SSE pagamento.recusado
+    PR-->>FE: WS Subscription pedidoAtualizado (pagamento.recusado)
     PR->>ES: pedido.excluido
     ES->>ES: devolve a reserva e apaga o pedido local
 ```
 
 O mesmo caminho acontece se o provedor de pagamento estiver fora do ar quando o MS Pagamento tenta criar a cobrança: o serviço publica `pagamento.recusado` por conta própria.
+
+### 4.4 Promoções em tempo real
+
+```mermaid
+sequenceDiagram
+    participant FE as Frontend
+    participant PR as Principal
+    participant PM as Promoções
+
+    FE->>PR: GraphQL mutation registrarInteresse (email, categorias)
+    PR->>PM: interesse.promocao (CADASTRAR)
+    PM->>PM: persiste interesse em db_promocoes
+    FE-->>PR: WS Subscription promocaoGerada(categorias)
+    loop A cada 5s a 20s
+        PM->>PM: sorteia categoria, produto e desconto
+        PM->>PR: promocao.gerada
+        PR->>PR: filtra assinantes pela categoria
+        PR-->>FE: WS Subscription promocaoGerada (apenas se categoria bate)
+    end
+    FE->>PR: GraphQL mutation cancelarInteresse (email)
+    PR->>PM: interesse.promocao (CANCELAR)
+    PM->>PM: remove interesse de db_promocoes
+```
 
 ## 5. Segurança das mensagens (assinatura)
 
@@ -194,7 +219,7 @@ Geradas por `GerarChaves()` (chamada pelo setup), uma vez por execução do `mak
 
 | Garante | Não garante |
 |---|---|
-| **Autenticidade:** quem assinou tem a chave privada do produtor | **Confidencialidade:** o payload viaja em texto, apenas assinado (as mensagens de log dizem "descriptografar", mas nada é criptografado) |
+| **Autenticidade:** quem assinou tem a chave privada do produtor | **Confidencialidade:** o payload viaja em texto, apenas assinado |
 | **Integridade:** o payload não foi alterado | **Proteção contra repetição:** não há *timestamp* nem *nonce*; uma mensagem válida capturada pode ser reenviada |
 | | **Autorização por tipo de evento:** qualquer serviço com chave válida poderia publicar qualquer routing key |
 
@@ -228,53 +253,51 @@ O webhook é a forma de o provedor de pagamento avisar o MS Pagamento do resulta
 
 **Limitação importante:** o webhook **não autentica o chamador**. Qualquer cliente que conheça o endereço pode aprovar um pagamento pendente. Provedores reais assinam as chamadas de webhook e o receptor verifica a assinatura. Aqui isso foi deixado de fora por ser um mock.
 
-## 7. SSE (Server-Sent Events)
+## 7. GraphQL Subscriptions (WebSocket)
 
-O SSE é uma conexão HTTP que fica **aberta**, pela qual o servidor envia eventos ao navegador, sempre no mesmo sentido (servidor → cliente). Aqui é o que atualiza a situação dos pedidos e dispara os toasts, sem polling.
+As notificações em tempo real (antes feitas por um canal SSE avulso) foram substituídas por **GraphQL Subscriptions** usando WebSockets (`graphql-ws`) no mesmo endpoint da API.
 
-**Endpoint:** `GET http://localhost:8080/api/eventos`
+**Endpoint:** `ws://localhost:8080/api/graphql`
 
-### Lado do servidor (`hub.go` do MS Principal)
+### Lado do servidor (hubs do MS Principal)
 
-- Cada conexão aberta recebe o **seu próprio canal** (buffer de 20 eventos), registrado no `hub`.
-- Quando um evento do RabbitMQ chega ao Principal, o `broadcast()` entrega o evento a **todas** as conexões abertas.
-- O `broadcast` **nunca bloqueia**: se o buffer de um cliente lento estiver cheio, o evento é descartado só para ele.
-- Se **não há nenhum cliente conectado**, o evento é descartado (`[SSE] Nenhum cliente conectado...` no log).
-- A cada 25 segundos o servidor envia um comentário (`: ping`) para manter a conexão viva, e no início envia `: conectado` para o navegador disparar o `onopen` na hora.
-- Quando o navegador fecha a conexão, o canal é removido do hub.
+O MS Principal mantém dois hubs em memória para distribuir eventos recebidos do RabbitMQ:
 
-### Formato da mensagem
+1. **Hub de Pedidos (`hub.go` — Subscription `pedidoAtualizado`):**
+   - Cada assinatura aberta recebe um canal próprio (buffer de 20 eventos).
+   - Quando um evento de pedido chega do RabbitMQ, o `broadcast()` entrega o evento a todos os assinantes conectados sem bloquear (se o buffer de um cliente lento encher, o evento é descartado só para ele).
+   - Se não há clientes conectados, o evento é descartado (`[WS] Nenhum cliente conectado...`).
+   - Quando o cliente encerra o WebSocket ou cancela a subscription, o canal é removido do hub.
 
-```
-event:message
-data:{"tipo":"pagamento.aprovado","pedido_id":12,"situacao":"PAGAMENTO_APROVADO"}
-```
+2. **Hub de Promoções (Subscription `promocaoGerada(categorias)`):**
+   - Cada assinatura registra um canal e a lista de categorias de interesse normalizadas (`A`, `B`, `C`).
+   - Ao consumir `promocao.gerada` da fila `principal`, o hub verifica as categorias de cada assinante e envia a promoção **apenas para quem tem interesse naquela categoria**.
 
-Campos de `data` (`PayloadEvento`): `tipo`, `pedido_id`, `situacao` e, só em `pagamento.criado`, `url_checkout`.
+### Payloads das Subscriptions
+
+**`pedidoAtualizado`:** `{ tipo, pedidoId, situacao, urlCheckout? }`
 
 | `tipo` | `situacao` enviada | Observação |
 |---|---|---|
 | `pedido.estoque_ok` | `ESTOQUE_DISPONIVEL` | |
 | `estoque.indisponivel` | `ESTOQUE_INDISPONIVEL` | |
-| `pagamento.criado` | `ESTOQUE_DISPONIVEL` | Leva `url_checkout`. Não está listado no `USOAPI.md`. |
+| `pagamento.criado` | `ESTOQUE_DISPONIVEL` | Leva `urlCheckout` |
 | `pagamento.aprovado` | `PAGAMENTO_APROVADO` | |
 | `pagamento.recusado` | `PAGAMENTO_RECUSADO` | |
 | `pedido.enviado` | `ENVIADO` | |
 
-### Lado do cliente
+**`promocaoGerada`:** `{ categoria, produto, desconto, mensagem }`
 
-O Angular abre a conexão no `App` e escuta o evento `message`. Detalhes em [`frontend.md`](frontend.md#7-conexão-sse-e-toasts).
+### Limitações das Subscriptions neste projeto
 
-### Limitações do SSE neste projeto
-
-- **Sem histórico:** eventos enviados enquanto ninguém está conectado são perdidos. O frontend compensa recarregando os pedidos (`GET /api/pedidos`) sempre que a conexão abre.
-- **Sem filtro por usuário:** todos os clientes conectados recebem os eventos de **todos** os pedidos. O sistema não tem login nem a noção de "dono" do pedido.
-- **Conexões longas atrapalham o desligamento:** ao encerrar o Principal, o *shutdown* pode estourar o tempo de 5 s (`context deadline exceeded`) se houver SSE aberto. É inofensivo.
+- **Sem histórico:** eventos enviados enquanto ninguém está conectado são perdidos. O frontend compensa sincronizando os pedidos via query GraphQL `pedidos`.
+- **Sem filtro por usuário em `pedidoAtualizado`:** todos os clientes conectados recebem os eventos de todos os pedidos (o sistema não tem autenticação/login). Já `promocaoGerada` filtra por categoria informada na subscription.
+- **Conexões longas atrapalham o desligamento:** ao encerrar o Principal, o *shutdown* pode estourar o tempo de 5 s (`context deadline exceeded`) se houver WebSockets abertos. É inofensivo.
 
 ## 8. Como publicar e consumir (padrões do código)
 
 - **Dois canais por serviço:** um só para publicar, outro só para consumir.
-- **Publicação concorrente:** no Principal e no Pagamento, vários trechos podem publicar ao mesmo tempo (handlers HTTP e consumidor). Como o canal AMQP não é seguro para isso, usa-se um `Mutex` em volta de cada publicação. No Estoque e na Entrega, só a goroutine do consumidor publica, então não há mutex.
+- **Publicação concorrente:** no Principal e no Pagamento, vários trechos podem publicar ao mesmo tempo (resolvers/handlers e consumidor). Como o canal AMQP não é seguro para isso, usa-se um `Mutex` em volta de cada publicação. No Estoque e na Entrega, só a goroutine do consumidor publica, então não há mutex.
 - **`auto-ack = true`:** a mensagem é considerada entregue assim que sai da fila, antes de ser processada.
 - **Consumidor exclusivo** nas filas `principal` e `estoque` (`exclusive = true`): só uma instância de cada pode consumir, então esses serviços não escalam horizontalmente sem mudar isso.
 - **Descarte seguro:** mensagem com assinatura inválida, produtor desconhecido ou JSON incorreto é registrada no log e ignorada, sem derrubar o serviço.
@@ -294,13 +317,9 @@ Para o contexto do projeto isso é aceitável. Em produção, o caminho seria *a
 
 **Painel do RabbitMQ:** `http://localhost:15672` (usuário e senha de acordo com o `.env`; o código usa `guest`). Em *Queues* dá para ver as filas, quantas mensagens estão prontas e quantos consumidores estão ligados.
 
-**Ver o SSE sem o navegador:**
+**Inspecionar Subscriptions em tempo real:** abra o DevTools do navegador → aba **Network** → filtro **WS** → clique na conexão `graphql` (`ws://localhost:8080/api/graphql`) e acompanhe os frames na aba **Messages**.
 
-```bash
-curl -N http://localhost:8080/api/eventos
-```
-
-**Prefixos dos logs:** `[INFO-MS-<SERVIÇO>]`, `[ERRO-MS-<SERVIÇO>]` e `[SSE]`.
+**Prefixos dos logs:** `[INFO-MS-<SERVIÇO>]`, `[ERRO-MS-<SERVIÇO>]`, `[WS]` e `[PROMOCOES-HUB]`.
 
 Sintomas comuns:
 
@@ -309,7 +328,7 @@ Sintomas comuns:
 | `assinatura inválida` ou `chave pública desconhecida` | Chaves regeneradas com serviços antigos ainda rodando. Reinicie tudo depois do setup. |
 | `Falha ao processar pedido N: ... relation "pedidos" does not exist` | O `schema.sql` do estoque não foi aplicado |
 | `mock indisponível ... connection refused` na porta 8082 | O mock de pagamento não está rodando |
-| `[SSE] Nenhum cliente conectado. Evento ... descartado` | Nenhum navegador estava com a aplicação aberta (ou o SSE não conectou) |
+| `[WS] Nenhum cliente conectado. Evento ... descartado` | Nenhum navegador estava conectado à Subscription `pedidoAtualizado` |
 | `Falha ao conectar no RabbitMQ` | Container parado, ou usuário e senha diferentes de `guest` |
 | Pedido parado em `CRIADO` | `pedido.criado` não foi publicado ou o Estoque não está rodando |
 | Pedido parado em `ESTOQUE_DISPONIVEL` | Aguardando pagamento (use o link do toast ou o botão "Pagar") ou o MS Pagamento está fora |

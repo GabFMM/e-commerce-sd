@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { InteresseRequest, NotificacoesService } from '../services/notificacoes';
+import { NotificacoesService } from '../services/notificacoes';
 
 @Component({
   imports: [FormsModule],
@@ -23,23 +23,32 @@ export class Notificacoes {
   }
 
   protected atualizarInteresses(): void {
-    const interesseRequest: InteresseRequest = {
-      email: this.email,
-      categorias: [
-        ...(this.categoriaA ? ['A'] : []),
-        ...(this.categoriaB ? ['B'] : []),
-        ...(this.categoriaC ? ['C'] : [])
-      ],
-      acao: "CADASTRAR"
-    };
+    const categorias = [
+      ...(this.categoriaA ? ['A'] : []),
+      ...(this.categoriaB ? ['B'] : []),
+      ...(this.categoriaC ? ['C'] : []),
+    ];
 
-    this.notificacoesService.atualizarInteresses(interesseRequest).subscribe({
+    this.notificacoesService.registrarInteresse(this.email, categorias).subscribe({
       next: () => {
         this.interessesAtualizados.set(true);
+        this.notificacoesService.assinarPromocoes(categorias);
       },
       error: (err) => {
         console.error(err);
-      }
-    })
+      },
+    });
+  }
+
+  protected cancelarInteresses(): void {
+    this.notificacoesService.cancelarInteresse(this.email).subscribe({
+      next: () => {
+        this.interessesAtualizados.set(false);
+        this.notificacoesService.desconectarPromocoes();
+      },
+      error: (err) => {
+        console.error(err);
+      },
+    });
   }
 }

@@ -1,17 +1,16 @@
 # Backend (microsserviços)
 
-Este documento explica como o backend está organizado: cada microsserviço, os bancos de dados, a infraestrutura e o fluxo do pedido. Para o detalhe das filas, dos eventos e da segurança das mensagens, veja [`rabbitmq-e-eventos.md`](rabbitmq-e-eventos.md). Para o lado do navegador, veja [`frontend.md`](frontend.md). A referência de uso da API REST está em `USOAPI.md`.
+Este documento explica como o backend está organizado: cada microsserviço, os bancos de dados, a infraestrutura e o fluxo do pedido. Para o detalhe das filas, dos eventos, das Subscriptions e da segurança das mensagens, veja [`rabbitmq-e-eventos.md`](rabbitmq-e-eventos.md). Para o lado do navegador, veja [`frontend.md`](frontend.md). A referência de uso da API GraphQL está em [`USOAPI.md`](USOAPI.md).
 
 ## 1. Visão geral
 
-O sistema é composto por cinco microsserviços em Go, um mock de pagamento, três bancos PostgreSQL e um broker RabbitMQ. Cada serviço tem uma responsabilidade e se comunica de quatro formas:
+O sistema é composto por cinco microsserviços em Go, um mock de pagamento, três bancos PostgreSQL e um broker RabbitMQ. Cada serviço tem uma responsabilidade e se comunica de três formas:
 
 | Canal | Onde é usado |
 |---|---|
-| **GraphQL** | Frontend → Principal; Principal → Estoque (lista de produtos) |
+| **GraphQL (HTTP + WebSocket Subscriptions)** | Frontend ↔ MS Principal (`/api/graphql`); MS Principal → MS Estoque (`/graphql`) |
 | **RabbitMQ** (eventos assíncronos) | Entre todos os microsserviços (fluxo do pedido e promoções) |
-| **Webhook HTTP** | Mock de pagamento → MS Pagamento |
-| **SSE** | Principal → Frontend (mudanças de situação em tempo real) |
+| **REST / Webhook HTTP** | MS Pagamento ↔ Mock de pagamento |
 
 ```mermaid
 flowchart LR
@@ -27,11 +26,11 @@ flowchart LR
     DE[("db_estoque :5433")]
     DM[("db_promocoes :5434")]
 
-    FE -- "GraphQL, REST e SSE" --> PR
-    FE -- "checkout" --> MK
+    FE -- "GraphQL (HTTP + WS)" --> PR
+    FE -- "checkout (REST)" --> MK
     PR -- "GraphQL produtos" --> ES
-    MK -- "webhook" --> PG
-    PG -- "cobranca" --> MK
+    MK -- "webhook (REST)" --> PG
+    PG -- "cobranca (REST)" --> MK
     PR <--> MQ
     ES <--> MQ
     PG <--> MQ
@@ -42,57 +41,61 @@ flowchart LR
     PM --- DM
 ```
 
-Princípio de projeto: **cada serviço tem o seu próprio banco** (o Pagamento e a Entrega não têm). Um serviço nunca lê o banco de outro; a troca de informação é por GraphQL, REST ou evento.
+Princípio de projeto: **cada serviço tem o seu próprio banco** (o Pagamento e a Entrega não têm). Um serviço nunca lê o banco de outro; a troca de informação é por GraphQL, REST (no fluxo de pagamento) ou evento no RabbitMQ.
 
 ## 2. Portas e endereços
 
 | Componente | Endereço | Observação |
 |---|---|---|
 | Frontend | `localhost:4200` | `ng serve` |
-| MS Principal | `:8080` | GraphQL em `/api/graphql`, SSE em `/api/eventos` e REST para promoções |
-| MS Estoque | `:8081` | GraphQL em `/graphql` (`ESTOQUE_ADDR` altera) |
-| Mock de pagamento | `:8082` | `MOCK_PAGAMENTO_ADDR` altera |
-| MS Pagamento (webhook) | `:8083` | `PAGAMENTO_ADDR` altera |
-| MS Entrega e MS Promoções | sem HTTP | só RabbitMQ (Promoções também chama a API externa de e-mail) |
-| RabbitMQ | `5672` (AMQP), `15672` (painel) | usuário `guest` no código |
-| Bancos | `5432` (principal), `5433` (estoque), `5434` (promoções) | portas vindas do `.env` |
+| MS Principal | `:8080` | Endpoint único GraphQL em `/api/graphql` (`POST` para Queries/Mutations e WebSocket `GET` para Subscriptions) |
+| MS Estoque | `:8081` | GraphQL em `POST /graphql` (`ESTOQUE_ADDR` altera) |
+| Mock de pagamento | `:8082` | REST (`MOCK_PAGAMENTO_ADDR` altera) |
+| MS Pagamento (webhook) | `:8083` | REST (`PAGAMENTO_ADDR` altera) |
+| MS Entrega e MS Promoções | sem HTTP | Apenas RabbitMQ |
+| RabbitMQ | `5672` (AMQP), `15672` (painel) | Usuário `guest` no código |
+| Bancos | `5432` (principal), `5433` (estoque), `5434` (promoções) | Portas vindas do `.env` |
 
 ## 3. Microsserviços
 
-### 3.1 MS Principal (gateway e pedidos)
+### 3.1 MS Principal (API Gateway e pedidos)
 
-**Papel:** ponto de entrada do frontend, dono dos pedidos e emissor do SSE.
+**Papel:** ponto de entrada único do frontend via GraphQL, dono dos pedidos e responsável por entregar notificações em tempo real (pedidos e promoções) via GraphQL Subscriptions.
 
-**GraphQL** (`POST /api/graphql`):
+**Endpoint único:** `/api/graphql` (HTTP `POST` e WebSocket `GET` com protocolo `graphql-ws`).
 
-| Operação | Descrição |
-|---|---|
-| `produtos(ids, nomeLike)` | Consulta o MS Estoque por GraphQL |
-| `pedidos` | Lista pedidos e seus itens |
-| `criarPedido(request)` | Cria pedido |
-| `removerPedido(request)` | Exclui pedido |
-
-Além do GraphQL, o Principal mantém o stream SSE em `/api/eventos` e os endpoints REST de interesse em promoções.
+| Tipo | Operação | Descrição |
+|---|---|---|
+| Query | `produtos(ids, nomeLike)` | Consulta produtos disponíveis no MS Estoque via GraphQL |
+| Query | `pedidos` | Lista pedidos e seus itens |
+| Mutation | `criarPedido(request)` | Cria pedido e publica `pedido.criado` |
+| Mutation | `removerPedido(request)` | Exclui pedido e publica `pedido.excluido` |
+| Mutation | `registrarInteresse(request)` | Publica `interesse.promocao` (`acao: "CADASTRAR"`) |
+| Mutation | `cancelarInteresse(request)` | Publica `interesse.promocao` (`acao: "CANCELAR"`) |
+| Subscription | `pedidoAtualizado` | Emite mudanças de situação dos pedidos em tempo real |
+| Subscription | `promocaoGerada(categorias)` | Emite promoções geradas filtradas pelas categorias escolhidas |
 
 **Como cada operação funciona:**
 
-- **Criar pedido:** valida os itens (`produtoId` e `quantidade` positivos) e, dentro de **uma transação**, insere o pedido (`CRIADO`) e seus itens. Produto inexistente (violação de chave estrangeira) e item duplicado (violação de chave única) viram erros GraphQL. Só **depois do commit** publica o evento `pedido.criado`.
-- **Listar produtos:** não usa banco próprio. Envia uma consulta GraphQL para `{ESTOQUE_URL}/graphql` (padrão `http://127.0.0.1:8081/graphql`), com timeout de 5 s e limite de 1 MB. Erros GraphQL e falhas HTTP são reportados como erro da consulta.
-- **Excluir pedido:** apaga o pedido (os itens saem junto, por `ON DELETE CASCADE`) e publica `pedido.excluido` para o Estoque devolver as reservas. Pedido inexistente vira erro GraphQL.
-- **Interesse em promoções:** valida o e-mail, define a ação (`CADASTRAR` ou `CANCELAR`) e publica `interesse.promocao`. O processamento é assíncrono (quem grava é o MS Promoções).
-- **Consumidor de eventos:** lê a fila `principal` e reage a seis eventos (tabela na seção 7). A cada um, atualiza a situação no banco e faz `broadcast` no SSE.
+- **Listar produtos (`produtos`):** não usa banco próprio. Atua como cliente GraphQL enviando uma query para `{ESTOQUE_URL}/graphql` (padrão `http://127.0.0.1:8081/graphql`), com timeout de 5 s e limite de 1 MB. Erros GraphQL e falhas HTTP são reportados como erro da consulta.
+- **Criar pedido (`criarPedido`):** valida os itens (`produtoId` e `quantidade` positivos) e, dentro de **uma transação**, insere o pedido (`CRIADO`) e seus itens. Produto inexistente (violação de chave estrangeira) e item duplicado (violação de chave única) viram erros GraphQL. Só **depois do commit** publica o evento `pedido.criado`.
+- **Excluir pedido (`removerPedido`):** apaga o pedido (os itens saem junto, por `ON DELETE CASCADE`) e publica `pedido.excluido` para o Estoque devolver as reservas. Pedido inexistente vira erro GraphQL.
+- **Interesse em promoções (`registrarInteresse` / `cancelarInteresse`):** valida o e-mail, define a ação (`CADASTRAR` ou `CANCELAR`) e publica `interesse.promocao`. O processamento é assíncrono (quem persiste é o MS Promoções).
+- **Consumidor de eventos:** lê a fila `principal` e reage a sete eventos (tabela na seção 3 de [`rabbitmq-e-eventos.md`](rabbitmq-e-eventos.md)):
+  - Eventos de pedido (`pedido.estoque_ok`, `estoque.indisponivel`, `pagamento.criado`, `pagamento.aprovado`, `pagamento.recusado`, `pedido.enviado`): atualizam a situação no banco (exceto `pagamento.criado`) e fazem *broadcast* para os clientes conectados na Subscription `pedidoAtualizado`.
+  - Evento de promoção (`promocao.gerada`): faz *broadcast* no hub de promoções, entregando apenas aos clientes inscritos na Subscription `promocaoGerada` cuja lista de categorias contenha a categoria da promoção.
 
 **Detalhes de implementação:**
 
-- Dois canais AMQP separados (um para publicar, outro para consumir). Como o canal de publicação não é seguro para uso concorrente, existe um `Mutex` em volta de cada `publicar()`.
-- CORS liberado só para `http://localhost:4200`, com os métodos `GET`, `POST`, `DELETE` e `OPTIONS`.
-- Encerramento (Ctrl+C) com *graceful shutdown* de 5 s. É normal aparecer `context deadline exceeded` nesse momento se houver conexões SSE abertas, porque elas são de longa duração.
+- Dois canais AMQP separados (um para publicar, outro para consumir). Como o canal de publicação não é seguro para uso concorrente, existe um `Mutex` em volta de cada publicação.
+- CORS liberado só para `http://localhost:4200` (HTTP e WebSocket).
+- Encerramento (Ctrl+C) com *graceful shutdown* de 5 s. É normal aparecer `context deadline exceeded` nesse momento se houver conexões WebSocket abertas, porque elas são de longa duração.
 
 ### 3.2 MS Estoque
 
 **Papel:** dono do saldo dos produtos e das reservas.
 
-- **API REST** (`:8081`): `GET /produtos`, com os filtros `nome_like` (parcial, sem diferenciar maiúsculas) e `id` (repetível). Só devolve produtos com saldo **maior que zero** (`quantidade - reservados > 0`). Campos devolvidos: `id`, `nome`, `categoria`, `quantidadeDisponivel`.
+- **API GraphQL** (`:8081`): `POST /graphql`, expondo a query `produtos(ids: [Int!], nomeLike: String)`. Só devolve produtos com saldo **maior que zero** (`quantidade - reservados > 0`). Campos devolvidos: `id`, `nome`, `categoria`, `quantidadeDisponivel`.
 - **Consome** (fila `estoque`): `pedido.criado` e `pedido.excluido`.
 - **Publica:** `pedido.estoque_ok` ou `estoque.indisponivel`.
 
@@ -110,7 +113,7 @@ Qualquer erro técnico nessa etapa (banco fora do ar, por exemplo) também é re
 
 ### 3.3 MS Pagamento
 
-**Papel:** coordenar a cobrança com o provedor de pagamento (hoje, o mock) e transformar o resultado em eventos.
+**Papel:** coordenar a cobrança com o provedor de pagamento (hoje, o mock) e transformar o resultado em eventos. Permanece em REST/Webhook.
 
 - **Consome** (fila `pagamento`): `pedido.estoque_ok`.
 - **Publica:** `pagamento.criado`, `pagamento.aprovado` e `pagamento.recusado`.
@@ -135,11 +138,13 @@ O contrato completo do webhook está em [`rabbitmq-e-eventos.md`](rabbitmq-e-eve
 
 ### 3.5 MS Promoções
 
-**Papel:** cadastrar interesses dos clientes e gerar promoções, publicando-as no RabbitMQ.
+**Papel:** cadastrar interesses dos clientes e gerar promoções, publicando-as no RabbitMQ. Não há mais integração com serviço externo de e-mail (Resend removido).
 
 - **Consome** (fila `promocoes`): `interesse.promocao`, com a ação `CADASTRAR` (grava ou substitui a lista de categorias do e-mail) ou `CANCELAR` (apaga o cadastro). O e-mail é normalizado (minúsculas, sem espaços) e só as categorias `A`, `B` e `C` são aceitas, sem repetição. Lista vazia é válida.
 - **Banco próprio:** tabela `interesses` (e-mail e lista de categorias).
-- **Gerador de promoções:** a cada 5 a 20 segundos sorteia uma categoria, um produto dessa categoria e um desconto de 10% a 50%, e publica a promoção no RabbitMQ: `promocao.categoria.<A|B|C>` na exchange `Promoções` (filas Q1/Q2) e `promocao.gerada` na exchange `eCommerce`. O MS Principal consome `promocao.gerada` (fila `principal`) para entregar a promoção ao frontend. Não há mais envio de e-mail nem API externa.
+- **Gerador de promoções:** a cada 5 a 20 segundos sorteia uma categoria (`A`, `B` ou `C`), um produto dessa categoria e um desconto de 10% a 50%, e publica a promoção assinada no RabbitMQ:
+  - `promocao.gerada` na exchange `eCommerce` (consumida pelo MS Principal na fila `principal` para disparo via GraphQL Subscription `promocaoGerada`).
+  - `promocao.categoria.<A|B|C>` na exchange `Promoções` (filas `Q1`/`Q2`).
 - O catálogo usado no sorteio é uma tabela fixa dentro do código, não o banco do Estoque.
 
 ### 3.6 Mock de pagamento (`ms-pagamento/mock`)
@@ -167,7 +172,7 @@ Seed: 8 produtos (Notebook, Mouse, Teclado, Monitor, Webcam, Headset, Impressora
 
 Situações válidas do pedido (restrição `CHECK` nos dois bancos): `CRIADO`, `ESTOQUE_DISPONIVEL`, `ESTOQUE_INDISPONIVEL`, `PAGAMENTO_APROVADO`, `PAGAMENTO_RECUSADO`, `ENVIADO`.
 
-> O pacote `data` (que entrega o pool de conexões por nome: `data.Pool("PRINCIPAL")`, `"ESTOQUE"`, `"PROMOCOES"`) não foi analisado em detalhe. Pelo uso, cada serviço conecta já na inicialização e falha cedo se o banco estiver fora.
+> O pacote `data` entrega o pool de conexões por nome (`data.Pool("PRINCIPAL")`, `"ESTOQUE"`, `"PROMOCOES"`). Cada serviço conecta já na inicialização e falha cedo se o banco estiver fora.
 
 ## 5. Ciclo de vida do pedido
 
@@ -181,7 +186,7 @@ stateDiagram-v2
     PAGAMENTO_APROVADO --> ENVIADO: pedido.enviado
 ```
 
-`pagamento.criado` **não muda a situação** do pedido: ele continua em `ESTOQUE_DISPONIVEL` e o evento só leva o link de pagamento ao frontend.
+`pagamento.criado` **não muda a situação** do pedido: ele continua em `ESTOQUE_DISPONIVEL` e o evento só leva o link de pagamento ao frontend via Subscription `pedidoAtualizado`.
 
 ## 6. Tratamento de falhas (compensação)
 
@@ -193,7 +198,7 @@ O sistema segue o padrão *saga coreografada*: não há um coordenador central. 
 | Pagamento recusado | Pagamento publica `pagamento.recusado` → Principal marca `PAGAMENTO_RECUSADO` e publica `pedido.excluido` → Estoque devolve a reserva |
 | Mock de pagamento fora do ar | Tratado como recusa (mesmo caminho acima) |
 | Usuário exclui o pedido | Principal apaga o pedido e publica `pedido.excluido` → Estoque devolve a reserva |
-| Falha ao publicar `pedido.criado` | O pedido fica em `CRIADO` (o erro é só registrado no log; o cliente recebe `201`) |
+| Falha ao publicar `pedido.criado` | O pedido fica em `CRIADO` (o erro é só registrado no log; a mutation `criarPedido` retorna `true`) |
 
 ## 7. Infraestrutura e execução
 
@@ -205,7 +210,7 @@ O `docker/docker-compose.yml` sobe quatro containers: `db_estoque`, `db_principa
 
 1. Sobe o Docker (`docker compose up -d`).
 2. Espera cada banco ficar pronto (`pg_isready`) e aplica o `schema.sql` e o `seed.sql` com `psql`.
-3. Roda `go run ./setup/main`: declara a exchange e as filas no RabbitMQ e gera as chaves de assinatura (veja o outro documento).
+3. Roda `go run ./setup/main`: declara as exchanges e filas no RabbitMQ e gera as chaves de assinatura (veja [`rabbitmq-e-eventos.md`](rabbitmq-e-eventos.md)).
 4. Instala as dependências do frontend (`npm install`).
 5. Inicia cada microsserviço em uma sessão própria (`setsid`), o mock e o frontend.
 6. Ao encerrar (Ctrl+C), mata os processos e executa `docker/drop.sql` nos três bancos para limpar as tabelas.
@@ -221,7 +226,7 @@ Por causa do passo 6, **os dados são apagados a cada encerramento** e recriados
 | `make principal` / `estoque` / `pagamento` / `entrega` / `promocoes` | Roda um microsserviço isolado |
 | `make frontend` | Roda só o frontend |
 
-O mock de pagamento ainda não tem comando próprio; roda com `go run ./ms-pagamento/mock`.
+O mock de pagamento roda com `go run ./ms-pagamento/mock`.
 
 ### Variáveis de ambiente
 
@@ -240,7 +245,7 @@ O mock de pagamento ainda não tem comando próprio; roda com `go run ./ms-pagam
 
 ## 8. Pontos de atenção
 
-Itens observados na leitura do código, úteis para melhorias ou para a explicação do projeto:
+Itens observados no código, úteis para melhorias ou para a explicação do projeto:
 
 - **Bug na Entrega:** em `handlePagamentoAprovado`, `"NF-TEÓRICA" + string(dados.PedidoID)` converte o número para um caractere (o id 1 vira o caractere de código 1), e não para o texto `"1"`. O log também usa `%s` para um inteiro. O MS Principal só lê o `pedido_id` do evento `pedido.enviado`, então o fluxo funciona, mas o `nota_id` sai ilegível. A correção é `fmt.Sprintf("NF-TEORICA-%d", dados.PedidoID)`, e `%d` no log.
 - **Credenciais do RabbitMQ fixas no código** (`guest:guest@localhost:5672`), enquanto o docker-compose lê o usuário e a senha do `.env`. Só funciona se o `.env` usar `guest`/`guest`.
@@ -248,4 +253,4 @@ Itens observados na leitura do código, úteis para melhorias ou para a explica�
 - **Excluir um pedido já pago devolve o estoque.** O Estoque não conhece o pagamento; seu registro do pedido continua `ESTOQUE_DISPONIVEL`, então a exclusão devolve a reserva mesmo para pedidos `PAGAMENTO_APROVADO` ou `ENVIADO`.
 - **`pedido.criado` não tem reenvio.** Se a publicação falhar depois do commit, o pedido fica em `CRIADO`. Uma solução mais robusta seria o padrão *outbox*.
 - **O mock está no `dev.sh` sem `start_service`.** Ele é iniciado com `go run ... &`, então não é encerrado pelo mesmo mecanismo dos demais. Usar `start_service "mock-pagamento" go run ./ms-pagamento/mock` resolve.
-- **Exchange `Promoções` (topic) e filas `Q1` e `Q2`** são criadas no setup, mas o MS Promoções analisado não publica nelas (ele envia e-mails direto). Possivelmente são usadas pela pasta `consumidor/`, que não foi analisada.
+- **Exchange `Promoções` (topic) e filas `Q1` e `Q2`:** criadas no setup e mantidas por compatibilidade com consumidores legados (`promocao.categoria.<A|B|C>`), enquanto a entrega em tempo real para o frontend usa `promocao.gerada` na exchange `eCommerce`.

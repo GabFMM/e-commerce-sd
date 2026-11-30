@@ -31,6 +31,7 @@ type Config = graphql.Config[ResolverRoot, DirectiveRoot, ComplexityRoot]
 type ResolverRoot interface {
 	Mutation() MutationResolver
 	Query() QueryResolver
+	Subscription() SubscriptionResolver
 }
 
 type DirectiveRoot struct {
@@ -43,14 +44,23 @@ type ComplexityRoot struct {
 	}
 
 	Mutation struct {
-		CriarPedido   func(childComplexity int, request model.CriarPedidoRequest) int
-		RemoverPedido func(childComplexity int, request model.RemoverPedidoRequest) int
+		CancelarInteresse  func(childComplexity int, email string) int
+		CriarPedido        func(childComplexity int, request model.CriarPedidoRequest) int
+		RegistrarInteresse func(childComplexity int, email string, categorias []string) int
+		RemoverPedido      func(childComplexity int, request model.RemoverPedidoRequest) int
 	}
 
 	Pedido struct {
 		ID       func(childComplexity int) int
 		Produtos func(childComplexity int) int
 		Situacao func(childComplexity int) int
+	}
+
+	PedidoAtualizado struct {
+		PedidoID    func(childComplexity int) int
+		Situacao    func(childComplexity int) int
+		Tipo        func(childComplexity int) int
+		URLCheckout func(childComplexity int) int
 	}
 
 	Produto struct {
@@ -60,9 +70,20 @@ type ComplexityRoot struct {
 		QuantidadeDisponivel func(childComplexity int) int
 	}
 
+	PromocaoGerada struct {
+		Categoria func(childComplexity int) int
+		Desconto  func(childComplexity int) int
+		Produto   func(childComplexity int) int
+	}
+
 	Query struct {
 		Pedidos  func(childComplexity int) int
 		Produtos func(childComplexity int, ids []int32, nomeLike *string) int
+	}
+
+	Subscription struct {
+		PedidoAtualizado func(childComplexity int) int
+		PromocaoGerada   func(childComplexity int, categorias []string) int
 	}
 }
 
@@ -73,10 +94,16 @@ type ComplexityRoot struct {
 type MutationResolver interface {
 	CriarPedido(ctx context.Context, request model.CriarPedidoRequest) (bool, error)
 	RemoverPedido(ctx context.Context, request model.RemoverPedidoRequest) (bool, error)
+	RegistrarInteresse(ctx context.Context, email string, categorias []string) (bool, error)
+	CancelarInteresse(ctx context.Context, email string) (bool, error)
 }
 type QueryResolver interface {
 	Produtos(ctx context.Context, ids []int32, nomeLike *string) ([]*model.Produto, error)
 	Pedidos(ctx context.Context) ([]*model.Pedido, error)
+}
+type SubscriptionResolver interface {
+	PedidoAtualizado(ctx context.Context) (<-chan *model.PedidoAtualizado, error)
+	PromocaoGerada(ctx context.Context, categorias []string) (<-chan *model.PromocaoGerada, error)
 }
 
 // endregion ************************** generated!.gotpl **************************
@@ -110,6 +137,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ItemPedido.Quantidade(childComplexity), true
 
+	case "Mutation.cancelarInteresse":
+		if e.ComplexityRoot.Mutation.CancelarInteresse == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_cancelarInteresse_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CancelarInteresse(childComplexity, args["email"].(string)), true
 	case "Mutation.criarPedido":
 		if e.ComplexityRoot.Mutation.CriarPedido == nil {
 			break
@@ -121,6 +159,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.CriarPedido(childComplexity, args["request"].(model.CriarPedidoRequest)), true
+	case "Mutation.registrarInteresse":
+		if e.ComplexityRoot.Mutation.RegistrarInteresse == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_registrarInteresse_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.RegistrarInteresse(childComplexity, args["email"].(string), args["categorias"].([]string)), true
 	case "Mutation.removerPedido":
 		if e.ComplexityRoot.Mutation.RemoverPedido == nil {
 			break
@@ -152,6 +201,31 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Pedido.Situacao(childComplexity), true
 
+	case "PedidoAtualizado.pedidoId":
+		if e.ComplexityRoot.PedidoAtualizado.PedidoID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PedidoAtualizado.PedidoID(childComplexity), true
+	case "PedidoAtualizado.situacao":
+		if e.ComplexityRoot.PedidoAtualizado.Situacao == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PedidoAtualizado.Situacao(childComplexity), true
+	case "PedidoAtualizado.tipo":
+		if e.ComplexityRoot.PedidoAtualizado.Tipo == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PedidoAtualizado.Tipo(childComplexity), true
+	case "PedidoAtualizado.urlCheckout":
+		if e.ComplexityRoot.PedidoAtualizado.URLCheckout == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PedidoAtualizado.URLCheckout(childComplexity), true
+
 	case "Produto.categoria":
 		if e.ComplexityRoot.Produto.Categoria == nil {
 			break
@@ -177,6 +251,25 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Produto.QuantidadeDisponivel(childComplexity), true
 
+	case "PromocaoGerada.categoria":
+		if e.ComplexityRoot.PromocaoGerada.Categoria == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PromocaoGerada.Categoria(childComplexity), true
+	case "PromocaoGerada.desconto":
+		if e.ComplexityRoot.PromocaoGerada.Desconto == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PromocaoGerada.Desconto(childComplexity), true
+	case "PromocaoGerada.produto":
+		if e.ComplexityRoot.PromocaoGerada.Produto == nil {
+			break
+		}
+
+		return e.ComplexityRoot.PromocaoGerada.Produto(childComplexity), true
+
 	case "Query.pedidos":
 		if e.ComplexityRoot.Query.Pedidos == nil {
 			break
@@ -194,6 +287,24 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.Produtos(childComplexity, args["ids"].([]int32), args["nomeLike"].(*string)), true
+
+	case "Subscription.pedidoAtualizado":
+		if e.ComplexityRoot.Subscription.PedidoAtualizado == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Subscription.PedidoAtualizado(childComplexity), true
+	case "Subscription.promocaoGerada":
+		if e.ComplexityRoot.Subscription.PromocaoGerada == nil {
+			break
+		}
+
+		args, err := ec.field_Subscription_promocaoGerada_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Subscription.PromocaoGerada(childComplexity, args["categorias"].([]string)), true
 
 	}
 	return 0, false
@@ -251,6 +362,23 @@ func (e *executableSchema) Exec(ctx context.Context) graphql.ResponseHandler {
 			ctx = graphql.WithLazyInputUnmarshalerIndex(ctx, inputUnmarshalers)
 			data := ec._Mutation(ctx, opCtx.Operation.SelectionSet)
 			var buf bytes.Buffer
+			data.MarshalGQL(&buf)
+
+			return &graphql.Response{
+				Data: buf.Bytes(),
+			}
+		}
+	case ast.Subscription:
+		next := ec._Subscription(ctx, opCtx.Operation.SelectionSet)
+
+		var buf bytes.Buffer
+		return func(ctx context.Context) *graphql.Response {
+			buf.Reset()
+			data := next(ctx)
+
+			if data == nil {
+				return nil
+			}
 			data.MarshalGQL(&buf)
 
 			return &graphql.Response{
@@ -324,6 +452,20 @@ func (ec *executionContext) childFields_Pedido(ctx context.Context, field graphq
 	return nil, fmt.Errorf("no field named %q was found under type Pedido", field.Name)
 }
 
+func (ec *executionContext) childFields_PedidoAtualizado(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "tipo":
+		return ec.fieldContext_PedidoAtualizado_tipo(ctx, field)
+	case "pedidoId":
+		return ec.fieldContext_PedidoAtualizado_pedidoId(ctx, field)
+	case "situacao":
+		return ec.fieldContext_PedidoAtualizado_situacao(ctx, field)
+	case "urlCheckout":
+		return ec.fieldContext_PedidoAtualizado_urlCheckout(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type PedidoAtualizado", field.Name)
+}
+
 func (ec *executionContext) childFields_Produto(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "id":
@@ -336,6 +478,18 @@ func (ec *executionContext) childFields_Produto(ctx context.Context, field graph
 		return ec.fieldContext_Produto_quantidadeDisponivel(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Produto", field.Name)
+}
+
+func (ec *executionContext) childFields_PromocaoGerada(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "produto":
+		return ec.fieldContext_PromocaoGerada_produto(ctx, field)
+	case "desconto":
+		return ec.fieldContext_PromocaoGerada_desconto(ctx, field)
+	case "categoria":
+		return ec.fieldContext_PromocaoGerada_categoria(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type PromocaoGerada", field.Name)
 }
 
 func (ec *executionContext) childFields___Directive(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -454,6 +608,20 @@ func (ec *executionContext) childFields___Type(ctx context.Context, field graphq
 
 // region    ***************************** args.gotpl *****************************
 
+func (ec *executionContext) field_Mutation_cancelarInteresse_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "email",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["email"] = arg0
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_criarPedido_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -465,6 +633,28 @@ func (ec *executionContext) field_Mutation_criarPedido_args(ctx context.Context,
 		return nil, err
 	}
 	args["request"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_registrarInteresse_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "email",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["email"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "categorias",
+		func(ctx context.Context, v any) ([]string, error) {
+			return ec.unmarshalNString2ᚕstringᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["categorias"] = arg1
 	return args, nil
 }
 
@@ -515,6 +705,20 @@ func (ec *executionContext) field_Query_produtos_args(ctx context.Context, rawAr
 		return nil, err
 	}
 	args["nomeLike"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Subscription_promocaoGerada_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "categorias",
+		func(ctx context.Context, v any) ([]string, error) {
+			return ec.unmarshalNString2ᚕstringᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["categorias"] = arg0
 	return args, nil
 }
 
@@ -726,6 +930,94 @@ func (ec *executionContext) fieldContext_Mutation_removerPedido(ctx context.Cont
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_registrarInteresse(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_registrarInteresse(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().RegistrarInteresse(ctx, fc.Args["email"].(string), fc.Args["categorias"].([]string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_registrarInteresse(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_registrarInteresse_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_cancelarInteresse(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_cancelarInteresse(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CancelarInteresse(ctx, fc.Args["email"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_cancelarInteresse(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_cancelarInteresse_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Pedido_id(ctx context.Context, field graphql.CollectedField, obj *model.Pedido) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -802,6 +1094,98 @@ func (ec *executionContext) fieldContext_Pedido_produtos(_ context.Context, fiel
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _PedidoAtualizado_tipo(ctx context.Context, field graphql.CollectedField, obj *model.PedidoAtualizado) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PedidoAtualizado_tipo(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Tipo, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PedidoAtualizado_tipo(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PedidoAtualizado", field, false, false, "String")
+}
+
+func (ec *executionContext) _PedidoAtualizado_pedidoId(ctx context.Context, field graphql.CollectedField, obj *model.PedidoAtualizado) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PedidoAtualizado_pedidoId(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PedidoID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int32) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PedidoAtualizado_pedidoId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PedidoAtualizado", field, false, false, "Int")
+}
+
+func (ec *executionContext) _PedidoAtualizado_situacao(ctx context.Context, field graphql.CollectedField, obj *model.PedidoAtualizado) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PedidoAtualizado_situacao(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Situacao, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v model.Situacao) graphql.Marshaler {
+			return ec.marshalNSituacao2eᚑcommerceᚑsdᚋmsᚑprincipalᚋgraphᚋmodelᚐSituacao(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PedidoAtualizado_situacao(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PedidoAtualizado", field, false, false, "Situacao")
+}
+
+func (ec *executionContext) _PedidoAtualizado_urlCheckout(ctx context.Context, field graphql.CollectedField, obj *model.PedidoAtualizado) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PedidoAtualizado_urlCheckout(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.URLCheckout, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_PedidoAtualizado_urlCheckout(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PedidoAtualizado", field, false, false, "String")
 }
 
 func (ec *executionContext) _Produto_id(ctx context.Context, field graphql.CollectedField, obj *model.Produto) (ret graphql.Marshaler) {
@@ -894,6 +1278,75 @@ func (ec *executionContext) _Produto_quantidadeDisponivel(ctx context.Context, f
 }
 func (ec *executionContext) fieldContext_Produto_quantidadeDisponivel(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Produto", field, false, false, "Int")
+}
+
+func (ec *executionContext) _PromocaoGerada_produto(ctx context.Context, field graphql.CollectedField, obj *model.PromocaoGerada) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PromocaoGerada_produto(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Produto, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PromocaoGerada_produto(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PromocaoGerada", field, false, false, "String")
+}
+
+func (ec *executionContext) _PromocaoGerada_desconto(ctx context.Context, field graphql.CollectedField, obj *model.PromocaoGerada) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PromocaoGerada_desconto(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Desconto, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int32) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PromocaoGerada_desconto(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PromocaoGerada", field, false, false, "Int")
+}
+
+func (ec *executionContext) _PromocaoGerada_categoria(ctx context.Context, field graphql.CollectedField, obj *model.PromocaoGerada) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_PromocaoGerada_categoria(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Categoria, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_PromocaoGerada_categoria(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("PromocaoGerada", field, false, false, "String")
 }
 
 func (ec *executionContext) _Query_produtos(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
@@ -1044,6 +1497,82 @@ func (ec *executionContext) fieldContext_Query___schema(_ context.Context, field
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields___Schema(ctx, field)
 		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Subscription_pedidoAtualizado(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
+	return graphql.ResolveFieldStream(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Subscription_pedidoAtualizado(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Subscription().PedidoAtualizado(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.PedidoAtualizado) graphql.Marshaler {
+			return ec.marshalNPedidoAtualizado2ᚖeᚑcommerceᚑsdᚋmsᚑprincipalᚋgraphᚋmodelᚐPedidoAtualizado(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Subscription_pedidoAtualizado(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Subscription",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PedidoAtualizado(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Subscription_promocaoGerada(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
+	return graphql.ResolveFieldStream(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Subscription_promocaoGerada(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Subscription().PromocaoGerada(ctx, fc.Args["categorias"].([]string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.PromocaoGerada) graphql.Marshaler {
+			return ec.marshalNPromocaoGerada2ᚖeᚑcommerceᚑsdᚋmsᚑprincipalᚋgraphᚋmodelᚐPromocaoGerada(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Subscription_promocaoGerada(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Subscription",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PromocaoGerada(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Subscription_promocaoGerada_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
 	}
 	return fc, nil
 }
@@ -2333,6 +2862,20 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "registrarInteresse":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_registrarInteresse(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "cancelarInteresse":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_cancelarInteresse(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -2393,6 +2936,54 @@ func (ec *executionContext) _Pedido(ctx context.Context, sel ast.SelectionSet, o
 	return out
 }
 
+var pedidoAtualizadoImplementors = []string{"PedidoAtualizado"}
+
+func (ec *executionContext) _PedidoAtualizado(ctx context.Context, sel ast.SelectionSet, obj *model.PedidoAtualizado) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, pedidoAtualizadoImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PedidoAtualizado")
+		case "tipo":
+			out.Values[i] = ec._PedidoAtualizado_tipo(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "pedidoId":
+			out.Values[i] = ec._PedidoAtualizado_pedidoId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "situacao":
+			out.Values[i] = ec._PedidoAtualizado_situacao(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "urlCheckout":
+			out.Values[i] = ec._PedidoAtualizado_urlCheckout(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
 var produtoImplementors = []string{"Produto"}
 
 func (ec *executionContext) _Produto(ctx context.Context, sel ast.SelectionSet, obj *model.Produto) graphql.Marshaler {
@@ -2421,6 +3012,49 @@ func (ec *executionContext) _Produto(ctx context.Context, sel ast.SelectionSet, 
 			}
 		case "quantidadeDisponivel":
 			out.Values[i] = ec._Produto_quantidadeDisponivel(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var promocaoGeradaImplementors = []string{"PromocaoGerada"}
+
+func (ec *executionContext) _PromocaoGerada(ctx context.Context, sel ast.SelectionSet, obj *model.PromocaoGerada) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, promocaoGeradaImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("PromocaoGerada")
+		case "produto":
+			out.Values[i] = ec._PromocaoGerada_produto(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "desconto":
+			out.Values[i] = ec._PromocaoGerada_desconto(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "categoria":
+			out.Values[i] = ec._PromocaoGerada_categoria(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -2501,6 +3135,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 	}
 
 	return out
+}
+
+var subscriptionImplementors = []string{"Subscription"}
+
+func (ec *executionContext) _Subscription(ctx context.Context, sel ast.SelectionSet) func(ctx context.Context) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, subscriptionImplementors)
+	ctx = graphql.WithFieldContext(ctx, &graphql.FieldContext{
+		Object: "Subscription",
+	})
+	if len(fields) != 1 {
+		graphql.AddErrorf(ctx, "must subscribe to exactly one stream")
+		return nil
+	}
+
+	switch fields[0].Name {
+	case "pedidoAtualizado":
+		return ec._Subscription_pedidoAtualizado(ctx, fields[0])
+	case "promocaoGerada":
+		return ec._Subscription_promocaoGerada(ctx, fields[0])
+	default:
+		panic("unknown field " + strconv.Quote(fields[0].Name))
+	}
 }
 
 var __DirectiveImplementors = []string{"__Directive"}
@@ -2965,6 +3621,14 @@ func (ec *executionContext) marshalNPedido2ᚖeᚑcommerceᚑsdᚋmsᚑprincipal
 	return ec._Pedido(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNPedidoAtualizado2ᚖeᚑcommerceᚑsdᚋmsᚑprincipalᚋgraphᚋmodelᚐPedidoAtualizado(ctx context.Context, sel ast.SelectionSet, v *model.PedidoAtualizado) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "PedidoAtualizado!")
+		return graphql.Null
+	}
+	return ec._PedidoAtualizado(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNProduto2ᚕᚖeᚑcommerceᚑsdᚋmsᚑprincipalᚋgraphᚋmodelᚐProdutoᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.Produto) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
 		fc := graphql.GetFieldContext(ctx)
@@ -2987,6 +3651,14 @@ func (ec *executionContext) marshalNProduto2ᚖeᚑcommerceᚑsdᚋmsᚑprincipa
 		return graphql.Null
 	}
 	return ec._Produto(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNPromocaoGerada2ᚖeᚑcommerceᚑsdᚋmsᚑprincipalᚋgraphᚋmodelᚐPromocaoGerada(ctx context.Context, sel ast.SelectionSet, v *model.PromocaoGerada) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "PromocaoGerada!")
+		return graphql.Null
+	}
+	return ec._PromocaoGerada(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalNRemoverPedidoRequest2eᚑcommerceᚑsdᚋmsᚑprincipalᚋgraphᚋmodelᚐRemoverPedidoRequest(ctx context.Context, v any) (model.RemoverPedidoRequest, error) {
@@ -3016,6 +3688,35 @@ func (ec *executionContext) marshalNString2string(ctx context.Context, sel ast.S
 		graphql.AddInvalidNullFromMarshaler(ctx, "String!")
 	}
 	return res
+}
+
+func (ec *executionContext) unmarshalNString2ᚕstringᚄ(ctx context.Context, v any) ([]string, error) {
+	vSlice := graphql.CoerceList(v)
+	var err error
+	res := make([]string, len(vSlice))
+	for i := range vSlice {
+		ctx := graphql.WithPathContext(ctx, graphql.NewPathWithIndex(i))
+		res[i], err = ec.unmarshalNString2string(ctx, vSlice[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return res, nil
+}
+
+func (ec *executionContext) marshalNString2ᚕstringᚄ(ctx context.Context, sel ast.SelectionSet, v []string) graphql.Marshaler {
+	ret := make(graphql.Array, len(v))
+	for i := range v {
+		ret[i] = ec.marshalNString2string(ctx, sel, v[i])
+	}
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
 }
 
 func (ec *executionContext) marshalN__Directive2githubᚗcomᚋ99designsᚋgqlgenᚋgraphqlᚋintrospectionᚐDirective(ctx context.Context, sel ast.SelectionSet, v introspection.Directive) graphql.Marshaler {

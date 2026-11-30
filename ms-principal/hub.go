@@ -1,17 +1,11 @@
 package main
 
 import (
-	"encoding/json"
-	"fmt"
 	"log"
-	"net/http"
 	"sync"
-	"time"
-
-	"github.com/gin-gonic/gin"
 )
 
-// Hub de SSE: cada conexão aberta no /api/eventos recebe o seu próprio canal,
+// Hub de eventos de pedidos: cada assinatura GraphQL recebe o seu próprio canal,
 // e todo evento publicado via broadcast() é entregue a TODAS as conexões.
 // (PayloadEvento está definido no main.go, mesmo package.)
 type hub struct {
@@ -32,7 +26,7 @@ func (h *hub) subscribe() chan PayloadEvento {
 	total := len(h.subs)
 	h.mu.Unlock()
 
-	log.Printf("[SSE] Cliente conectado. Conexões abertas: %d\n", total)
+	log.Printf("[WS] Cliente conectado. Conexões abertas: %d\n", total)
 	return ch
 }
 
@@ -43,7 +37,7 @@ func (h *hub) unsubscribe(ch chan PayloadEvento) {
 	total := len(h.subs)
 	h.mu.Unlock()
 
-	log.Printf("[SSE] Cliente desconectado. Conexões abertas: %d\n", total)
+	log.Printf("[WS] Cliente desconectado. Conexões abertas: %d\n", total)
 }
 
 // Entrega o evento a todas as conexões abertas, sem nunca bloquear:
@@ -53,7 +47,7 @@ func (h *hub) broadcast(ev PayloadEvento) {
 	defer h.mu.RUnlock()
 
 	if len(h.subs) == 0 {
-		log.Printf("[SSE] Nenhum cliente conectado. Evento '%s' do pedido %d descartado.\n", ev.Tipo, ev.PedidoID)
+		log.Printf("[WS] Nenhum cliente conectado. Evento '%s' do pedido %d descartado.\n", ev.Tipo, ev.PedidoID)
 		return
 	}
 
@@ -61,54 +55,7 @@ func (h *hub) broadcast(ev PayloadEvento) {
 		select {
 		case ch <- ev:
 		default:
-			log.Printf("[SSE] Buffer cheio para um cliente. Evento '%s' do pedido %d descartado para ele.\n", ev.Tipo, ev.PedidoID)
-		}
-	}
-}
-
-// Handler do GET /api/eventos
-func streamEventos(c *gin.Context) {
-	w := c.Writer
-	h := w.Header()
-	h.Set("Content-Type", "text/event-stream")
-	h.Set("Cache-Control", "no-cache")
-	h.Set("Connection", "keep-alive")
-	h.Set("X-Accel-Buffering", "no")
-
-	// Garante que o writer suporte flush
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		c.JSON(http.StatusInternalServerError, gin.H{"erro": "Streaming não suportado"})
-		return
-	}
-
-	ch := sseHub.subscribe()
-	defer sseHub.unsubscribe(ch)
-
-	// Flush inicial obrigatório para o teste validar o onopen/conexão
-	fmt.Fprint(w, ": conectado\n\n")
-	flusher.Flush()
-
-	ticker := time.NewTicker(25 * time.Second)
-	defer ticker.Stop()
-
-	notify := c.Request.Context().Done()
-
-	for {
-		select {
-		case <-notify:
-			return
-		case ev := <-ch:
-			// Serializa o evento manualmente para garantir o formato exato data: {...}\n\n
-			data, err := json.Marshal(ev)
-			if err != nil {
-				continue
-			}
-			fmt.Fprintf(w, "data: %s\n\n", data)
-			flusher.Flush()
-		case <-ticker.C:
-			fmt.Fprint(w, ": ping\n\n")
-			flusher.Flush()
+			log.Printf("[WS] Buffer cheio para um cliente. Evento '%s' do pedido %d descartado para ele.\n", ev.Tipo, ev.PedidoID)
 		}
 	}
 }

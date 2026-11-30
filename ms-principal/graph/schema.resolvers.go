@@ -75,6 +75,26 @@ func (r *mutationResolver) RemoverPedido(ctx context.Context, request model.Remo
 	return true, nil
 }
 
+// RegistrarInteresse is the resolver for the registrarInteresse field.
+func (r *mutationResolver) RegistrarInteresse(ctx context.Context, email string, categorias []string) (bool, error) {
+	if err := r.registrarInteresse(email, categorias); err != nil {
+		log.Printf("[ERRO-MS-PRINCIPAL] Falha ao registrar interesse: %v", err)
+		return false, err
+	}
+
+	return true, nil
+}
+
+// CancelarInteresse is the resolver for the cancelarInteresse field.
+func (r *mutationResolver) CancelarInteresse(ctx context.Context, email string) (bool, error) {
+	if err := r.cancelarInteresse(email); err != nil {
+		log.Printf("[ERRO-MS-PRINCIPAL] Falha ao cancelar interesse: %v", err)
+		return false, err
+	}
+
+	return true, nil
+}
+
 // Produtos is the resolver for the produtos field.
 func (r *queryResolver) Produtos(ctx context.Context, ids []int32, nomeLike *string) ([]*model.Produto, error) {
 	produtos, err := service.ObterProdutosDoEstoque(ctx, ids, nomeLike)
@@ -98,13 +118,27 @@ func (r *queryResolver) Pedidos(ctx context.Context) ([]*model.Pedido, error) {
 	return pedidos, nil
 }
 
+// PedidoAtualizado is the resolver for the pedidoAtualizado field.
+func (r *subscriptionResolver) PedidoAtualizado(ctx context.Context) (<-chan *model.PedidoAtualizado, error) {
+	return r.assinarPedidos(ctx)
+}
+
+// PromocaoGerada is the resolver for the promocaoGerada field.
+func (r *subscriptionResolver) PromocaoGerada(ctx context.Context, categorias []string) (<-chan *model.PromocaoGerada, error) {
+	return r.assinarPromocoes(ctx, categorias)
+}
+
 // Mutation returns MutationResolver implementation.
 func (r *Resolver) Mutation() MutationResolver { return &mutationResolver{r} }
 
 // Query returns QueryResolver implementation.
 func (r *Resolver) Query() QueryResolver { return &queryResolver{r} }
 
+// Subscription returns SubscriptionResolver implementation.
+func (r *Resolver) Subscription() SubscriptionResolver { return &subscriptionResolver{r} }
+
 type (
-	mutationResolver struct{ *Resolver }
-	queryResolver    struct{ *Resolver }
+	mutationResolver     struct{ *Resolver }
+	queryResolver        struct{ *Resolver }
+	subscriptionResolver struct{ *Resolver }
 )
