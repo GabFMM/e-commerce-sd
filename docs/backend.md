@@ -70,8 +70,8 @@ Princípio de projeto: **cada serviço tem o seu próprio banco** (o Pagamento e
 | Query | `pedidos` | Lista pedidos e seus itens |
 | Mutation | `criarPedido(request)` | Cria pedido e publica `pedido.criado` |
 | Mutation | `removerPedido(request)` | Exclui pedido e publica `pedido.excluido` |
-| Mutation | `registrarInteresse(request)` | Publica `interesse.promocao` (`acao: "CADASTRAR"`) |
-| Mutation | `cancelarInteresse(request)` | Publica `interesse.promocao` (`acao: "CANCELAR"`) |
+| Mutation | `registrarInteresse(email, categorias)` | Publica `interesse.promocao` (`acao: "CADASTRAR"`) |
+| Mutation | `cancelarInteresse(email)` | Publica `interesse.promocao` (`acao: "CANCELAR"`) |
 | Subscription | `pedidoAtualizado` | Emite mudanças de situação dos pedidos em tempo real |
 | Subscription | `promocaoGerada(categorias)` | Emite promoções geradas filtradas pelas categorias escolhidas |
 

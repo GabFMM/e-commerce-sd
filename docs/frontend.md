@@ -127,21 +127,22 @@ O `ToastContainer` desenha as notificações no canto superior direito (`positio
 | `erro` | vermelho |
 | `aviso` | laranja |
 | `info` | azul |
+| `promocao` | roxo (usado só nas promoções recebidas pela Subscription `promocaoGerada`) |
 
 ### 5.5 `NotificacoesService` (promoções)
 
 Gerencia o interesse em promoções e a recepção em tempo real via GraphQL:
 
-- **Registrar interesse:** executa a mutation `registrarInteresse(request: { email, categorias })` e abre (ou reinscreve) a Subscription `promocaoGerada(categorias)` com as categorias escolhidas (`A`, `B`, `C`).
-- **Receber promoções:** a cada promoção recebida pela Subscription, dispara um toast exibindo categoria, produto, desconto e mensagem.
-- **Cancelar interesse:** executa a mutation `cancelarInteresse(request: { email })` e encerra a Subscription `promocaoGerada` para interromper os toasts.
+- **Registrar interesse:** executa a mutation `registrarInteresse(email, categorias)` e abre (ou reinscreve) a Subscription `promocaoGerada(categorias)` com as categorias escolhidas (`A`, `B`, `C`).
+- **Receber promoções:** a cada promoção recebida pela Subscription, dispara um toast **roxo** (tipo `promocao`) exibindo categoria, produto e desconto.
+- **Cancelar interesse:** executa a mutation `cancelarInteresse(email)` e encerra a Subscription `promocaoGerada` para interromper os toasts.
 
 ## 6. Páginas
 
 - **Catálogo:** carrega todos os produtos ao abrir. A pesquisa dispara com Enter ou ao clicar na lupa. O botão "Adicionar no carrinho" fica desabilitado se o produto está sem saldo ou já está no carrinho.
 - **Carrinho:** define a quantidade de cada produto e dispara a mutation `criarPedido`.
 - **Pedidos:** lista os pedidos com o ID e um badge colorido da situação. Cada pedido tem três ações: **Pagar** (aparece só quando a situação é `ESTOQUE_DISPONIVEL` e leva a `/mock-pagamento/{id}`), **Ver produtos** (diálogo com os produtos e quantidades) e **Remover** (ícone de lixeira).
-- **Notificações:** escolha das categorias `A`, `B` e `C` e do e-mail, permitindo registrar e cancelar o interesse em promoções em tempo real.
+- **Notificações:** escolha das categorias `A`, `B` e `C` e do e-mail. O formulário tem dois botões: **Enviar** (habilitado com e-mail e ao menos uma categoria; registra o interesse e abre a Subscription) e **Cancelar interesse** (habilitado com e-mail preenchido; remove o cadastro, desmarca as categorias e encerra a Subscription). Falhas das mutations aparecem como mensagem de erro na própria tela.
 - **Mock de pagamento:** mostra os botões "Aprovar" e "Recusar" (seção 8).
 
 Cores dos badges de situação:
@@ -176,7 +177,7 @@ A cada evento recebido (`{ tipo, pedidoId, situacao, urlCheckout? }`), o `Pedido
 
 ### 7.2 Subscription `promocaoGerada(categorias)`
 
-Quando o usuário registra interesse em categorias (por exemplo `["A", "C"]`), o `NotificacoesService` assina `promocaoGerada(categorias: ["A", "C"])`. O MS Principal filtra os eventos `promocao.gerada` recebidos do RabbitMQ e entrega ao navegador apenas as promoções das categorias selecionadas, exibidas via `ToastService`. Ao cancelar o interesse, a inscrição é encerrada.
+Quando o usuário registra interesse em categorias (por exemplo `["A", "C"]`), o `NotificacoesService` assina `promocaoGerada(categorias: ["A", "C"])`. O MS Principal filtra os eventos `promocao.gerada` recebidos do RabbitMQ e entrega ao navegador apenas as promoções das categorias selecionadas, exibidas via `ToastService` em um toast roxo. Ao cancelar o interesse, a inscrição é encerrada.
 
 ## 8. Fluxo de pagamento no frontend
 
@@ -221,6 +222,6 @@ O backend precisa estar no ar para as páginas funcionarem.
 - **URLs fixas no código** (`http://localhost:8080/api/graphql`, `ws://localhost:8080/api/graphql`, `http://localhost:8082`). Para outros ambientes, vale centralizá-las em arquivos de `environment`.
 - **Diálogo "Ver produtos" pode vir incompleto.** Ele consulta `produtos(ids: [...])` via GraphQL, que só devolve produtos com saldo disponível maior que zero. Se um pedido reservar todo o saldo restante de um produto, esse produto some do diálogo (o saldo disponível passa a ser zero).
 - **O carrinho é volátil:** fica só em memória; recarregar a página limpa tudo.
-- **Inscrição de promoções em memória no navegador:** embora o cadastro fique persistido em `db_promocoes`, a assinatura WebSocket `promocaoGerada` é ativa enquanto a aba permanecer aberta após o registro.
+- **Inscrição de promoções em memória no navegador:** o cadastro de interesse fica persistido em `db_promocoes` (tabela `interesses`, no MS Promoções), mas a assinatura WebSocket `promocaoGerada` só existe enquanto a aba estiver aberta e é aberta apenas ao clicar em **Enviar**. Ao recarregar a página, a assinatura se perde e os toasts de promoção só voltam depois de registrar o interesse novamente.
 - **Eventos perdidos:** se o navegador estiver fechado quando um evento de pedido ocorre, não há toast. O estado correto é recuperado ao reabrir pela query `pedidos`, mas o aviso em si é perdido.
 - **O link de pagamento depende do mock:** o botão "Pagar" abre uma página que só funciona se o mock estiver no ar e a cobrança ainda estiver pendente.

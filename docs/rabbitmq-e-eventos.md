@@ -263,10 +263,10 @@ As notificações em tempo real (antes feitas por um canal SSE avulso) foram sub
 
 O MS Principal mantém dois hubs em memória para distribuir eventos recebidos do RabbitMQ:
 
-1. **Hub de Pedidos (`hub.go` — Subscription `pedidoAtualizado`):**
+1. **Hub de Pedidos (`pedidos_hub.go` — Subscription `pedidoAtualizado`):**
    - Cada assinatura aberta recebe um canal próprio (buffer de 20 eventos).
    - Quando um evento de pedido chega do RabbitMQ, o `broadcast()` entrega o evento a todos os assinantes conectados sem bloquear (se o buffer de um cliente lento encher, o evento é descartado só para ele).
-   - Se não há clientes conectados, o evento é descartado (`[WS] Nenhum cliente conectado...`).
+   - Se não há clientes conectados, o evento é descartado (`[PEDIDOS-HUB] Nenhum cliente conectado...`).
    - Quando o cliente encerra o WebSocket ou cancela a subscription, o canal é removido do hub.
 
 2. **Hub de Promoções (Subscription `promocaoGerada(categorias)`):**
@@ -319,7 +319,7 @@ Para o contexto do projeto isso é aceitável. Em produção, o caminho seria *a
 
 **Inspecionar Subscriptions em tempo real:** abra o DevTools do navegador → aba **Network** → filtro **WS** → clique na conexão `graphql` (`ws://localhost:8080/api/graphql`) e acompanhe os frames na aba **Messages**.
 
-**Prefixos dos logs:** `[INFO-MS-<SERVIÇO>]`, `[ERRO-MS-<SERVIÇO>]`, `[WS]` e `[PROMOCOES-HUB]`.
+**Prefixos dos logs:** `[INFO-MS-<SERVIÇO>]`, `[ERRO-MS-<SERVIÇO>]`, `[PEDIDOS-HUB]` e `[PROMOCOES-HUB]`.
 
 Sintomas comuns:
 
@@ -328,7 +328,7 @@ Sintomas comuns:
 | `assinatura inválida` ou `chave pública desconhecida` | Chaves regeneradas com serviços antigos ainda rodando. Reinicie tudo depois do setup. |
 | `Falha ao processar pedido N: ... relation "pedidos" does not exist` | O `schema.sql` do estoque não foi aplicado |
 | `mock indisponível ... connection refused` na porta 8082 | O mock de pagamento não está rodando |
-| `[WS] Nenhum cliente conectado. Evento ... descartado` | Nenhum navegador estava conectado à Subscription `pedidoAtualizado` |
+| `[PEDIDOS-HUB] Nenhum cliente conectado. Evento ... descartado` | Nenhum navegador estava conectado à Subscription `pedidoAtualizado` |
 | `Falha ao conectar no RabbitMQ` | Container parado, ou usuário e senha diferentes de `guest` |
 | Pedido parado em `CRIADO` | `pedido.criado` não foi publicado ou o Estoque não está rodando |
 | Pedido parado em `ESTOQUE_DISPONIVEL` | Aguardando pagamento (use o link do toast ou o botão "Pagar") ou o MS Pagamento está fora |

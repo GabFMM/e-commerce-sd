@@ -84,7 +84,7 @@ Categorias válidas: `A`, `B`, `C`. O processamento é assíncrono (publicado em
 ```bash
 curl -X POST http://localhost:8080/api/graphql \
   -H "Content-Type: application/json" \
-  -d '{"query":"mutation { registrarInteresse(request: { email: \"seu-email@exemplo.com\", categorias: [\"A\", \"C\"] }) }"}'
+  -d '{"query":"mutation { registrarInteresse(email: \"seu-email@exemplo.com\", categorias: [\"A\", \"C\"]) }"}'
 ```
 
 Resposta:
@@ -98,7 +98,7 @@ Resposta:
 ```bash
 curl -X POST http://localhost:8080/api/graphql \
   -H "Content-Type: application/json" \
-  -d '{"query":"mutation { cancelarInteresse(request: { email: \"seu-email@exemplo.com\" }) }"}'
+  -d '{"query":"mutation { cancelarInteresse(email: \"seu-email@exemplo.com\") }"}'
 ```
 
 Resposta:

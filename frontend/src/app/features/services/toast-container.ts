@@ -55,6 +55,7 @@ import { ToastService } from '../services/toast';
     .erro    { background: #c62828; border-color: #8e0000; }
     .aviso   { background: #ef6c00; border-color: #b53d00; }
     .info    { background: #1565c0; border-color: #003c8f; }
+    .promocao { background: #8e24aa; border-color: #5c007a; }
 
     @keyframes entrar {
       from { transform: translateX(110%); opacity: 0; }

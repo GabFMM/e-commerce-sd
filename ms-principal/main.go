@@ -151,8 +151,8 @@ func montarRouter(publishCh *amqp.Channel, chavePrivada ed25519.PrivateKey) *gin
 			return publicar(publishCh, chavePrivada, "interesse.promocao", interesse)
 		},
 		AssinarPedidos: func() (<-chan dto.EventoPedido, func()) {
-			ch := sseHub.subscribe()
-			return ch, func() { sseHub.unsubscribe(ch) }
+			ch := pedidoHub.subscribe()
+			return ch, func() { pedidoHub.unsubscribe(ch) }
 		},
 		AssinarPromocoes: func() (<-chan dto.PromocaoGerada, func()) {
 			ch := promoHub.subscribe()
@@ -226,8 +226,8 @@ func consumirMensagens(msgs <-chan amqp.Delivery, publishCh *amqp.Channel,
 	}
 }
 
-func notificarSSE(tipo string, pedidoID int, situacao string) {
-	sseHub.broadcast(PayloadEvento{
+func notificarPedidoAtualizado(tipo string, pedidoID int, situacao string) {
+	pedidoHub.broadcast(PayloadEvento{
 		Tipo:     tipo,
 		PedidoID: pedidoID,
 		Situacao: situacao,
@@ -244,7 +244,7 @@ func pagamentoAprovado(payload json.RawMessage) {
 	}
 
 	service.AtualizarSituacaoPedido(pedidoDTO, "PAGAMENTO_APROVADO")
-	notificarSSE("pagamento.aprovado", pedidoDTO.Id, "PAGAMENTO_APROVADO")
+	notificarPedidoAtualizado("pagamento.aprovado", pedidoDTO.Id, "PAGAMENTO_APROVADO")
 }
 
 func pagamentoRecusado(publishCh *amqp.Channel, chavePrivada ed25519.PrivateKey, payload json.RawMessage) {
@@ -257,7 +257,7 @@ func pagamentoRecusado(publishCh *amqp.Channel, chavePrivada ed25519.PrivateKey,
 	}
 
 	service.AtualizarSituacaoPedido(pedidoDTO, "PAGAMENTO_RECUSADO")
-	notificarSSE("pagamento.recusado", pedidoDTO.Id, "PAGAMENTO_RECUSADO")
+	notificarPedidoAtualizado("pagamento.recusado", pedidoDTO.Id, "PAGAMENTO_RECUSADO")
 
 	// O MS Estoque devolve a reserva ao consumir pedido.excluido
 	err = publicar(publishCh, chavePrivada, "pedido.excluido", pedidoDTO)
@@ -274,7 +274,7 @@ func pedidoEnviado(payload json.RawMessage) {
 	}
 
 	service.AtualizarSituacaoPedido(pedidoDTO, "ENVIADO")
-	notificarSSE("pedido.enviado", pedidoDTO.Id, "ENVIADO")
+	notificarPedidoAtualizado("pedido.enviado", pedidoDTO.Id, "ENVIADO")
 }
 
 func estoqueOk(payload json.RawMessage) {
@@ -287,7 +287,7 @@ func estoqueOk(payload json.RawMessage) {
 	}
 
 	service.AtualizarSituacaoPedido(pedidoDTO, "ESTOQUE_DISPONIVEL")
-	notificarSSE("pedido.estoque_ok", pedidoDTO.Id, "ESTOQUE_DISPONIVEL")
+	notificarPedidoAtualizado("pedido.estoque_ok", pedidoDTO.Id, "ESTOQUE_DISPONIVEL")
 }
 
 func estoqueIndisponivel(publishCh *amqp.Channel, chavePrivada ed25519.PrivateKey, payload json.RawMessage) {
@@ -300,7 +300,7 @@ func estoqueIndisponivel(publishCh *amqp.Channel, chavePrivada ed25519.PrivateKe
 	}
 
 	service.AtualizarSituacaoPedido(pedidoDTO, "ESTOQUE_INDISPONIVEL")
-	notificarSSE("estoque.indisponivel", pedidoDTO.Id, "ESTOQUE_INDISPONIVEL")
+	notificarPedidoAtualizado("estoque.indisponivel", pedidoDTO.Id, "ESTOQUE_INDISPONIVEL")
 
 	err = publicar(publishCh, chavePrivada, "pedido.excluido", pedidoDTO)
 	printOnError(err, "[ERRO-MS-PRINCIPAL] Falha ao publicar pedido.excluido após estoque indisponível")
@@ -350,7 +350,7 @@ func pagamentoCriado(payload json.RawMessage) {
 		return
 	}
 	// A situação do pedido não muda aqui: segue ESTOQUE_DISPONIVEL
-	sseHub.broadcast(PayloadEvento{
+	pedidoHub.broadcast(PayloadEvento{
 		Tipo:        "pagamento.criado",
 		PedidoID:    ev.PedidoID,
 		Situacao:    "ESTOQUE_DISPONIVEL",

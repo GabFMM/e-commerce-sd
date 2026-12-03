@@ -1,6 +1,6 @@
 import { Service, signal } from '@angular/core';
 
-export type TipoToast = 'sucesso' | 'erro' | 'aviso' | 'info';
+export type TipoToast = 'sucesso' | 'erro' | 'aviso' | 'info' | 'promocao';
 
 export interface Toast {
   id: number;

@@ -110,8 +110,13 @@ main {
     outline-offset: 2px;
 }
 
+.formulario-email .acoes {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+}
+
 .formulario-email button {
-    align-self: flex-end;
     min-height: 42px;
     padding: 10px 24px;
 
@@ -126,8 +131,32 @@ main {
     transition: background-color 0.2s ease, transform 0.2s ease;
 }
 
-.formulario-email button:hover {
+.formulario-email button:hover:not(:disabled) {
     background-color: #1D4ED8;
+}
+
+.formulario-email button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.formulario-email button.cancelar {
+    background-color: transparent;
+    border: 2px solid var(--color-surface-light);
+}
+
+.formulario-email button.cancelar:hover:not(:disabled) {
+    background-color: rgb(255 255 255 / 15%);
+}
+
+.erro {
+    margin: 0;
+    padding: 10px 12px;
+
+    background-color: #c62828;
+    color: #fff;
+    border-radius: 8px;
+    text-align: center;
 }
 
 .formulario-email button:active {
@@ -148,6 +177,10 @@ main {
     .notificacoes {
         gap: 16px;
         padding: 20px 16px;
+    }
+
+    .formulario-email .acoes {
+        flex-direction: column-reverse;
     }
 
     .formulario-email button {

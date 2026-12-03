@@ -84,7 +84,7 @@ export class NotificacoesService {
 
           this.toastService.exibir(
             {
-              tipo: 'info',
+              tipo: 'promocao',
               titulo: `Promoção (Categoria ${promocao.categoria})`,
               mensagem: `${promocao.produto} com ${promocao.desconto}% de desconto!`,
             },

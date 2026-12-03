@@ -43,7 +43,7 @@ func normalizarEmail(email string) (string, error) {
 	return email, nil
 }
 
-// assinarPedidos liga o hub SSE (hub.go) à Subscription pedidoAtualizado.
+// assinarPedidos liga o hub de pedidos (pedidos_hub.go) à Subscription pedidoAtualizado.
 func (r *Resolver) assinarPedidos(ctx context.Context) (<-chan *model.PedidoAtualizado, error) {
 	if r.AssinarPedidos == nil {
 		return nil, errors.New("assinatura de pedidos não configurada")

@@ -53,7 +53,7 @@ type PedidoDTO struct {
 	PedidoID int `json:"pedido_id"`
 }
 
-// Payload de pagamento.criado: leva ao frontend (via Gateway/SSE) a URL do checkout.
+// Payload de pagamento.criado: leva ao frontend (via Gateway/Subscription) a URL do checkout.
 type PagamentoCriado struct {
 	PedidoID    int    `json:"pedido_id"`
 	UrlCheckout string `json:"url_checkout"`

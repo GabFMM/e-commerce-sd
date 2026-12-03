@@ -14,7 +14,7 @@ type Resolver struct {
 	PublicarPedidoExcluido func(dto.PedidoDTO) error
 	PublicarInteresse      func(dto.InteresseDTO) error
 
-	// Assinar[...] é fornecida pelo main, que possui os hubs (hub.go e promocoes_hub.go).
+	// Assinar[...] é fornecida pelo main, que possui os hubs (pedidos_hub.go e promocoes_hub.go).
 	// Devolve o canal de eventos e a função que cancela a assinatura (chamada
 	// quando o cliente da Subscription desconecta).
 	AssinarPedidos   func() (<-chan dto.EventoPedido, func())
